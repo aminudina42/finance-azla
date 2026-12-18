@@ -3,7 +3,7 @@
 
 import { useEffect, useState, useRef, useMemo } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { toBlob, toPng } from "html-to-image";
+import { renderReceiptToBlob, type ReceiptCanvasData } from "@/lib/receipt-canvas";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/lib/store";
 import ThermalReceipt from "@/components/ThermalReceipt";
@@ -269,75 +269,48 @@ export default function DetailStrukPage() {
     );
   };
 
-  const ensureReceiptImagesLoaded = async (element: HTMLElement) => {
-    const images = Array.from(element.querySelectorAll("img"));
-    if (images.length === 0) return;
+  // Prepare before the tap so iOS can open the share sheet immediately.
+  const receiptData = useMemo<ReceiptCanvasData>(() => ({
+    storeName, storeAddress, receiptNumber, date, items, total, logoSettings,
+    qrisActive, qrisData, qrisName,
+  }), [storeName, storeAddress, receiptNumber, date, items, total, logoSettings,
+    qrisActive, qrisData, qrisName]);
+  const [result, setResult] = useState<{
+    data: ReceiptCanvasData;
+    file?: File;
+    error?: string;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-    await Promise.all(
-      images.map(async (img) => {
-        // Jika src belum base64 dan dia remote url, fetch dan jadikan base64 agar aman dari tainted canvas di iOS Safari
-        if (img.src && !img.src.startsWith("data:") && !img.src.startsWith("blob:")) {
-          try {
-            const res = await fetch(img.src);
-            const blob = await res.blob();
-            const base64 = await new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onloadend = () => resolve(reader.result as string);
-              reader.readAsDataURL(blob);
-            });
-            img.src = base64;
-          } catch (e) {
-            console.warn("Gagal men-convert gambar struk ke Base64 sebelum capture:", e);
-          }
-        }
-
-        // Tunggu decode browser agar canvas merender gambar secara utuh (tidak blank)
-        if (img.complete && img.naturalWidth > 0) return;
-        await new Promise((resolve) => {
-          img.onload = resolve;
-          img.onerror = resolve;
-          setTimeout(resolve, 2500);
+  useEffect(() => {
+    if (isLoading || isUploadingQris) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const blob = await renderReceiptToBlob(receiptData);
+        const file = new File([blob], `Struk_${receiptData.receiptNumber}.png`, { type: "image/png" });
+        if (!cancelled) setResult({ data: receiptData, file });
+      } catch (err) {
+        if (!cancelled) setResult({
+          data: receiptData,
+          error: err instanceof Error ? err.message : "Gagal menyiapkan gambar struk.",
         });
-      })
-    );
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [receiptData, isLoading, isUploadingQris, attempt]);
 
-    // Jeda singkat untuk rendering frame di iOS Safari
-    await new Promise((r) => setTimeout(r, 80));
-  };
-
-  const generateReceiptBlob = async (): Promise<Blob | null> => {
-    if (!receiptRef.current) return null;
-    await ensureReceiptImagesLoaded(receiptRef.current);
-    try {
-      const blob = await toBlob(receiptRef.current, {
-        pixelRatio: 2,
-        backgroundColor: "#ffffff",
-        skipFonts: true,
-        cacheBust: true,
-      });
-      return blob;
-    } catch {
-      // Fallback jika toBlob gagal, coba toPng
-      const dataUrl = await toPng(receiptRef.current, {
-        pixelRatio: 2,
-        backgroundColor: "#ffffff",
-        skipFonts: true,
-        cacheBust: true,
-      });
-      const res = await fetch(dataUrl);
-      return await res.blob();
-    }
-  };
+  const current = !isUploadingQris && result?.data === receiptData ? result : null;
+  const file = current?.file;
 
   const handleDownloadPNG = async () => {
-    if (!receiptRef.current) return;
+    if (!file) return;
     setIsProcessing(true);
     try {
-      const blob = await generateReceiptBlob();
-      if (!blob) throw new Error("Gagal membuat gambar PNG");
-
-      const fileName = `Struk_${receiptNumber}.png`;
-      const file = new File([blob], fileName, { type: "image/png" });
+      const fileName = file.name;
 
       // Jika di iOS Safari dan mendukung Web Share files, share sheet adalah cara native terbaik
       // agar pengguna bisa memilih 'Simpan Gambar' (Save Image) langsung ke Galeri Foto
@@ -359,7 +332,7 @@ export default function DetailStrukPage() {
       }
 
       // Browser download standar via Blob Object URL
-      const blobUrl = URL.createObjectURL(blob);
+      const blobUrl = URL.createObjectURL(file);
       const link = document.createElement("a");
       link.download = fileName;
       link.href = blobUrl;
@@ -380,7 +353,7 @@ export default function DetailStrukPage() {
         reader.onloadend = () => {
           setPreviewImageUrl(reader.result as string);
         };
-        reader.readAsDataURL(blob);
+        reader.readAsDataURL(file);
       }
     } catch (err: any) {
       if (err?.name !== "AbortError") {
@@ -393,32 +366,13 @@ export default function DetailStrukPage() {
   };
 
   const handleShareWA = async () => {
-    if (!receiptRef.current) return;
+    if (!file) return;
     setIsProcessing(true);
     try {
-      const blob = await generateReceiptBlob();
-      if (!blob) throw new Error("Gagal membuat gambar struk");
-
-      const fileName = `Struk_${receiptNumber}.png`;
-      const file = new File([blob], fileName, { type: "image/png" });
-
-      // 1. Salin gambar langsung ke clipboard perangkat (sangat berguna untuk WhatsApp Web / Desktop)
-      let copiedToClipboard = false;
-      try {
-        if (typeof ClipboardItem !== "undefined" && navigator.clipboard && navigator.clipboard.write) {
-          await navigator.clipboard.write([
-            new ClipboardItem({ "image/png": blob }),
-          ]);
-          copiedToClipboard = true;
-        }
-      } catch {
-        // clipboard write opsional
-      }
-
-      // 2. Jika di Mobile (Android/iOS) dan mendukung share file:
-      // Panggil Web Share API dengan menyertakan FILE GAMBAR STRUK
+      // 1. Jika di Mobile (Android/iOS) dan mendukung share file:
+      // Panggil Web Share API SEGERA agar transient user gesture di iOS Safari tetap valid!
       // Ini akan membuka share sheet dan ketika user memilih WhatsApp, WhatsApp akan langsung
-      // membuka tampilan pengiriman GAMBAR STRUK!
+      // membuka tampilan pengiriman GAMBAR STRUK beserta QRIS-nya!
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
@@ -435,6 +389,20 @@ export default function DetailStrukPage() {
           }
           console.warn("Native share file gagal, fallback ke upload & link WA:", shareErr);
         }
+      }
+
+      // 2. Fallback Desktop / Browser tanpa Web Share API files:
+      // Salin gambar langsung ke clipboard perangkat (sangat berguna untuk WhatsApp Web / Desktop)
+      let copiedToClipboard = false;
+      try {
+        if (typeof ClipboardItem !== "undefined" && navigator.clipboard && navigator.clipboard.write) {
+          await navigator.clipboard.write([
+            new ClipboardItem({ "image/png": file }),
+          ]);
+          copiedToClipboard = true;
+        }
+      } catch {
+        // clipboard write opsional
       }
 
       // 3. Jika browser tidak mendukung direct file share (misal: Desktop Chrome / browser tanpa Web Share API):
@@ -619,7 +587,7 @@ export default function DetailStrukPage() {
           </button>
           <button className="btn-primary"
             style={{ padding: "12px", fontSize: "14px", background: "var(--s2)", color: "var(--text)", border: "1px solid var(--border)" }}
-            onClick={handleDownloadPNG} disabled={isProcessing}>
+            onClick={handleDownloadPNG} disabled={isProcessing || !file}>
             {isProcessing ? "⏳ Memproses..." : "📥 Unduh PNG"}
           </button>
         </div>
@@ -636,10 +604,19 @@ export default function DetailStrukPage() {
             boxShadow: "0 4px 14px rgba(37, 211, 102, 0.35)",
             fontWeight: 750,
           }}
-          onClick={handleShareWA} disabled={isProcessing}>
+          onClick={handleShareWA} disabled={isProcessing || !file}>
           <span>💬</span>
-          <span>{isProcessing ? "Menyiapkan Gambar Struk..." : "Kirim Gambar Struk ke WhatsApp"}</span>
+          <span>{isProcessing || (!file && !current?.error) ? "Menyiapkan Gambar Struk..." : "Kirim Gambar Struk ke WhatsApp"}</span>
         </button>
+        {current?.error && (
+          <div role="alert">
+            <p>{current.error}</p>
+            <button type="button" className="btn-primary" onClick={() => {
+              setResult(null);
+              setAttempt(value => value + 1);
+            }}>Coba lagi</button>
+          </div>
+        )}
 
         <div style={{ borderTop: "1px dashed var(--border)", margin: "8px 0" }} />
 

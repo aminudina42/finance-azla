@@ -30,7 +30,6 @@ interface ThermalReceiptProps {
 const ThermalReceipt = forwardRef<HTMLDivElement, ThermalReceiptProps>(
   ({ storeName, storeAddress, receiptNumber, date, items, total, logoSettings, qrisActive, qrisData, qrisName }, ref) => {
     const [logoBase64, setLogoBase64] = useState<string>("");
-    const [qrisBase64, setQrisBase64] = useState<string>("");
 
     useEffect(() => {
       if (logoSettings?.type === "image" && logoSettings.image) {
@@ -59,32 +58,6 @@ const ThermalReceipt = forwardRef<HTMLDivElement, ThermalReceiptProps>(
       }
     }, [logoSettings?.type, logoSettings?.image]);
 
-    useEffect(() => {
-      if (qrisActive && qrisData) {
-        if (qrisData.startsWith("data:")) {
-          setQrisBase64(qrisData);
-          return;
-        }
-        // Fetch the uploaded QRIS image directly and convert to Base64 to prevent Safari CORS issues
-        fetch(qrisData)
-          .then((res) => res.blob())
-          .then((blob) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              setQrisBase64(reader.result as string);
-            };
-            reader.readAsDataURL(blob);
-          })
-          .catch((err) => {
-            console.error("Gagal men-convert QRIS ke base64:", err);
-            // Fallback to original image URL
-            setQrisBase64(qrisData);
-          });
-      } else {
-        setQrisBase64("");
-      }
-    }, [qrisActive, qrisData]);
-
     return (
       <div className="thermal-preview" ref={ref}>
         {/* Header */}
@@ -110,9 +83,15 @@ const ThermalReceipt = forwardRef<HTMLDivElement, ThermalReceiptProps>(
                 {logoSettings.type === "image" && (logoBase64 || logoSettings.image) ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
+                    data-receipt-img="logo"
                     src={logoBase64 || logoSettings.image}
                     alt="Logo"
-                    crossOrigin="anonymous"
+                    crossOrigin={
+                      (logoBase64 || logoSettings.image).startsWith("data:") ||
+                      (logoBase64 || logoSettings.image).startsWith("blob:")
+                        ? undefined
+                        : "anonymous"
+                    }
                     style={{ width: "100%", height: "100%", objectFit: "contain" }}
                   />
                 ) : logoSettings.emoji && logoSettings.emoji !== "💳" ? (
@@ -212,15 +191,14 @@ const ThermalReceipt = forwardRef<HTMLDivElement, ThermalReceiptProps>(
               border: "1px solid #ddd",
               marginBottom: "6px"
             }}>
-              {(qrisBase64 || qrisData) && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={qrisBase64 || qrisData}
-                  alt="QRIS"
-                  crossOrigin="anonymous"
-                  style={{ width: "100%", height: "auto", maxHeight: "280px", objectFit: "contain" }}
-                />
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                key={qrisData}
+                data-receipt-img="qris"
+                src={qrisData}
+                alt="QRIS"
+                style={{ width: "100%", height: "auto", maxHeight: "280px", objectFit: "contain" }}
+              />
             </div>
             
             {/* QRIS Merchant/Owner Name */}
