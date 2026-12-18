@@ -536,8 +536,44 @@ export async function deleteMedicalRecord(
         .single();
 
       if (rec?.transaction_id) {
+        // Ambil detail transaksi sebelum dihapus agar saldo pos dapat dikembalikan
+        const { data: tx } = await supabase
+          .from("transactions")
+          .select("id, pos_id, amount, type, saku_withdraw_amount")
+          .eq("id", rec.transaction_id)
+          .maybeSingle();
+
         // Delete transaction
-        await supabase.from("transactions").delete().eq("id", rec.transaction_id);
+        const { error: delTxErr } = await supabase
+          .from("transactions")
+          .delete()
+          .eq("id", rec.transaction_id);
+
+        if (!delTxErr && tx?.pos_id) {
+          const sakuCovered = Math.min(
+            Math.max(0, Number(tx.amount) || 0),
+            Math.max(0, Number(tx.saku_withdraw_amount) || 0)
+          );
+          const posDelta =
+            tx.type === "income"
+              ? -(Number(tx.amount) || 0)
+              : Math.max(0, (Number(tx.amount) || 0) - sakuCovered);
+
+          if (posDelta !== 0) {
+            const { data: pos } = await supabase
+              .from("pos")
+              .select("current_balance")
+              .eq("id", tx.pos_id)
+              .maybeSingle();
+
+            if (pos && typeof pos.current_balance === "number") {
+              await supabase
+                .from("pos")
+                .update({ current_balance: pos.current_balance + posDelta })
+                .eq("id", tx.pos_id);
+            }
+          }
+        }
       }
     }
 
