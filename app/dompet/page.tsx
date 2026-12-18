@@ -85,7 +85,8 @@ export default function DompetPage() {
     if (isAddMode) {
       addPos(name, emoji, sub, amount, isGoal, goalTarget);
     } else if (editingId) {
-      updatePos(editingId, name, emoji, sub, amount, isGoal, goalTarget);
+      updatePos(editingId, name, emoji, sub, amount, isGoal, goalTarget)
+        .catch((error) => window.alert(error.message));
     }
   };
 

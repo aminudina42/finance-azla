@@ -364,7 +364,9 @@ export function generateCompleteFinancialReport(params: GenerateReportParams): C
     const posIncome = posTxs
       .filter((t) => t.type === "income")
       .reduce((sum, t) => sum + (t.amount || 0), 0);
-    const sakuBorrowTotal = posTxs.reduce((sum, t) => sum + (t.saku_withdraw_amount || 0), 0);
+    const sakuBorrowTotal = posTxs
+      .filter((t) => t.type !== "income")
+      .reduce((sum, t) => sum + Math.min(Math.max(0, t.amount || 0), Math.max(0, t.saku_withdraw_amount || 0)), 0);
 
     // Jika pos tidak aktif, tidak ada di snapshot, dan tidak ada transaksi di periode ini, abaikan
     if (!activePos && !hist && posTxs.length === 0) return;
@@ -373,7 +375,8 @@ export function generateCompleteFinancialReport(params: GenerateReportParams): C
     const targetBudget = hist ? hist.monthly_target : (activePos?.monthly_target ?? 0);
     const isDeletedPos = !activePos;
 
-    const remainingBudget = targetBudget - actualSpent + posIncome;
+    const effectivePosSpent = Math.max(0, actualSpent - sakuBorrowTotal);
+    const remainingBudget = targetBudget - effectivePosSpent + posIncome;
     const percentageSpent = targetBudget > 0
       ? (actualSpent / targetBudget) * 100
       : (actualSpent > 0 ? 100 : 0);

@@ -18,6 +18,7 @@ import FirstCycleSetupModal from "@/components/Modals/FirstCycleSetupModal";
 import NewCycleModal from "@/components/Modals/NewCycleModal";
 import Skeleton from "@/components/Skeleton";
 import { isDebtPaidThisMonth, getDebtMonthlyStatus } from "@/lib/debt-utils";
+import { getTransactionPosExpense, isTransactionInCycle } from "@/lib/pos-balance-utils";
 
 const subscribeHideNominal = (callback: () => void) => {
   window.addEventListener("storage", callback);
@@ -102,8 +103,6 @@ export default function Home() {
     if (!selectedCycle || cycleIndex === 0) return posList;
 
     const historyForCycle = cyclePosHistory.filter((h) => h.cycle_id === selectedCycle.id);
-    const cycleStart = new Date(selectedCycle.start_date + "T00:00:00");
-    const cycleEnd = new Date(selectedCycle.end_date + "T23:59:59");
 
     // Kumpulkan semua ID pos yang relevan di siklus ini (pos aktif maupun pos yang sudah dihapus)
     const allPosIds = new Set<string>();
@@ -115,10 +114,9 @@ export default function Home() {
       const activePos = posList.find((p) => p.id === posId);
       const hist = historyForCycle.find((h) => h.pos_id === posId);
 
-      const txs = transactions.filter((t) => {
-        const d = new Date(t.created_at);
-        return t.pos_id === posId && d >= cycleStart && d <= cycleEnd;
-      });
+      const txs = transactions.filter(
+        (t) => t.pos_id === posId && isTransactionInCycle(t, selectedCycle, cycles)
+      );
 
       // Jika pos tidak aktif, tidak ada di snapshot, dan tidak ada transaksi di siklus ini, lewati
       if (!activePos && !hist && txs.length === 0) return;
@@ -128,10 +126,12 @@ export default function Home() {
       const isGoal = activePos ? activePos.is_goal : goalTarget > 0;
 
       const incomes = txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
-      const expenses = txs.filter((t) => t.type !== "income").reduce((s, t) => s + t.amount, 0);
+      const effectiveExpenses = txs
+        .filter((t) => t.type !== "income")
+        .reduce((s, t) => s + getTransactionPosExpense(t), 0);
 
-      // Untuk siklus lalu, hitung saldo dari target bulanan + pemasukan - pengeluaran
-      const computedBalance = target + incomes - expenses;
+      // Untuk siklus lalu, hitung saldo dari target bulanan + pemasukan - pengeluaran bersih pos (setelah dikurangi talangan Saku)
+      const computedBalance = target + incomes - effectiveExpenses;
 
       const posName = activePos?.name || txs[0]?.pos_name || "Pos (Dihapus)";
       const posIcon = activePos?.icon || txs[0]?.pos_icon || "📦";
@@ -150,7 +150,7 @@ export default function Home() {
     });
 
     return result.sort((a, b) => a.order_index - b.order_index);
-  }, [cycleIndex, selectedCycle, posList, cyclePosHistory, transactions]);
+  }, [cycleIndex, selectedCycle, cycles, posList, cyclePosHistory, transactions]);
 
   const totalBudget = displayPosList
     .filter((p) => !p.is_goal)
@@ -474,7 +474,8 @@ export default function Home() {
           posIsGoal={editingPos.is_goal}
           posGoalTarget={editingPos.goal_target}
           onSave={(name, emoji, sub, amount, isGoal, goalTarget) => {
-            updatePos(editingPos.id, name, emoji, sub, amount, isGoal, goalTarget);
+            updatePos(editingPos.id, name, emoji, sub, amount, isGoal, goalTarget)
+              .catch((error) => showToast(error.message));
             setEditingPos(null);
           }}
         />

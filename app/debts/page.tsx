@@ -172,9 +172,14 @@ export default function DebtsPage() {
     router.push(`/debts/${d.id}/edit`);
   };
 
-  const handlePay = (posId: string, amount: number, notes?: string, paymentDate?: string) => {
+  const handlePay = async (posId: string, amount: number, notes?: string, paymentDate?: string) => {
     if (payingDebt) {
-      payDebt(payingDebt.id, amount, posId, notes, paymentDate);
+      try {
+        await payDebt(payingDebt.id, amount, posId, notes, paymentDate);
+      } catch {
+        showToast("Gagal menyimpan cicilan. Periksa riwayat pembayaran.");
+        return;
+      }
       showToast(`Cicilan ${payingDebt.name} berhasil dibayarkan!`);
       setPayingDebt(null);
     }
@@ -188,9 +193,14 @@ export default function DebtsPage() {
     }
   };
 
-  const confirmRollbackPayment = () => {
+  const confirmRollbackPayment = async () => {
     if (paymentToRollback) {
-      rollbackDebtPayment(paymentToRollback.id);
+      try {
+        await rollbackDebtPayment(paymentToRollback.id);
+      } catch {
+        showToast("Gagal membatalkan pembayaran. Periksa riwayat pembayaran.");
+        return;
+      }
       showToast("Pembayaran berhasil dibatalkan & saldo pos dikembalikan! ↩️");
       setPaymentToRollback(null);
     }

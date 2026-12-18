@@ -6,11 +6,12 @@ import Link from "next/link";
 import { useApp } from "@/lib/store";
 import type { Pos, Transaction, Vehicle, VehicleFuelLog } from "@/lib/types";
 import { getVehicles, getFuelLogsByPosId } from "@/lib/vehicle-service";
+import { calculatePosCycleSummary, getTransactionSakuCoverage } from "@/lib/pos-balance-utils";
 import ConfirmModal from "@/components/Modals/ConfirmModal";
 import VehicleTypeIcon from "@/components/Kendaraan/VehicleTypeIcon";
 import PageHeader from "@/components/PageHeader";
 import Skeleton from "@/components/Skeleton";
-import { Search, Inbox, Car } from "lucide-react";
+import { Search, Inbox, Car, RefreshCw, AlertTriangle } from "lucide-react";
 import CategoryIcon from "@/components/ui/category-icon";
 import { isEmoji } from "@/lib/category-icons";
 import MemberAvatar from "@/components/ui/member-avatar";
@@ -45,7 +46,18 @@ function PosDetailContent() {
   const searchParams = useSearchParams();
   const paramCycleId = searchParams?.get("cycleId") ?? null;
   const posId = params.id as string;
-  const { posList, transactions, cycles, cyclePosHistory, deleteTransaction, isLoading, cycleIndex, setCycleIndex } = useApp();
+  const {
+    posList,
+    transactions,
+    cycles,
+    cyclePosHistory,
+    deleteTransaction,
+    recalculatePosBalance,
+    isPartialFirstCycle,
+    isLoading,
+    cycleIndex,
+    setCycleIndex,
+  } = useApp();
 
   const pos = useMemo(() => {
     const active = posList.find((p) => p.id === posId);
@@ -93,6 +105,7 @@ function PosDetailContent() {
 
   const [selectedType, setSelectedType] = useState<"all" | "income" | "expense">("all");
   const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
+  const [isSyncingBalance, setIsSyncingBalance] = useState(false);
   const [allVehicles, setAllVehicles] = useState<Vehicle[]>([]);
   const [connectedVehicles, setConnectedVehicles] = useState<Vehicle[]>([]);
   const [posFuelLogs, setPosFuelLogs] = useState<VehicleFuelLog[]>([]);
@@ -154,21 +167,13 @@ function PosDetailContent() {
     }
   };
 
-  // Transactions for this pos filtered by cycle only (for accurate summary totals)
-  const cycleFiltered = useMemo(() => {
-    if (!selectedCycle) return [];
-    const start = new Date(selectedCycle.start_date + "T00:00:00");
-    const end = new Date(selectedCycle.end_date + "T23:59:59");
-    const isLatestCycle = selectedCycle.id === cycles[0]?.id;
+  // Unified pos cycle summary (exact cycle boundaries + accounts for saku_withdraw_amount)
+  const posSummary = useMemo(() => {
+    if (!pos) return null;
+    return calculatePosCycleSummary(pos, selectedCycle, cycles, transactions, cyclePosHistory);
+  }, [pos, selectedCycle, cycles, transactions, cyclePosHistory]);
 
-    return transactions.filter((tx) => {
-      if (tx.pos_id !== posId) return false;
-      const txDate = new Date(tx.created_at);
-      if (txDate < start) return false;
-      if (!isLatestCycle && txDate > end) return false;
-      return true;
-    });
-  }, [transactions, posId, selectedCycle, cycles]);
+  const cycleFiltered = posSummary?.cycleTransactions ?? [];
 
   // Transactions filtered by cycle + type (for display list)
   const filtered = useMemo(() => {
@@ -178,10 +183,22 @@ function PosDetailContent() {
     });
   }, [cycleFiltered, selectedType]);
 
-  // Summary — always calculated from cycleFiltered (not affected by type filter)
-  // Treat transactions with missing type as "expense" for safety
-  const totalIncome = useMemo(() => cycleFiltered.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0), [cycleFiltered]);
-  const totalExpense = useMemo(() => cycleFiltered.filter((t) => t.type !== "income").reduce((s, t) => s + t.amount, 0), [cycleFiltered]);
+  const totalIncome = posSummary?.totalIncome ?? 0;
+  const totalExpense = posSummary?.totalExpense ?? 0;
+  const totalSakuBorrow = posSummary?.totalSakuBorrow ?? 0;
+  const effectivePosExpense = posSummary?.effectivePosExpense ?? 0;
+
+  const handleSyncBalance = async () => {
+    if (!pos || isSyncingBalance) return;
+    setIsSyncingBalance(true);
+    try {
+      await recalculatePosBalance(pos.id);
+    } catch (err) {
+      console.error("Gagal sinkronisasi saldo pos:", err);
+    } finally {
+      setIsSyncingBalance(false);
+    }
+  };
 
   // Group by date
   const grouped = useMemo(() => {
@@ -278,21 +295,31 @@ function PosDetailContent() {
     );
   }
 
-  // Determine actual target based on selected cycle history
-  const activeCycle = cycles[0];
-  const isPastCycle = selectedCycleId !== activeCycle?.id;
+  // Determine actual target & balances from unified posSummary
+  const isPastCycle = posSummary?.isPastCycle ?? false;
+  const isAccumulatingPos = posSummary?.isAccumulatingPos ?? Boolean(pos.is_goal || pos.name === "Tabungan");
+  const displayTarget = posSummary?.displayTarget ?? pos.monthly_target;
+  const displayGoalTarget = posSummary?.displayGoalTarget ?? pos.goal_target;
+  const calculatedBalance = posSummary?.calculatedBalance ?? displayTarget;
 
-  const snapshot = isPastCycle 
-    ? cyclePosHistory.find(h => h.cycle_id === selectedCycleId && h.pos_id === posId)
-    : null;
-
-  const displayTarget = snapshot ? snapshot.monthly_target : pos.monthly_target;
-  const displayGoalTarget = snapshot ? snapshot.goal_target : pos.goal_target;
-
-  // Reconstruct balance for past cycles (for standard pos)
-  const displayBalance = isPastCycle && !pos.is_goal && pos.name !== "Tabungan"
-    ? displayTarget + totalIncome - totalExpense
+  // Reconstruct balance for past cycles (for standard pos); active cycle uses stored balance
+  const displayBalance = isPastCycle && !isAccumulatingPos
+    ? calculatedBalance
     : pos.current_balance;
+
+  // Untuk pos akumulasi (Goal/Tabungan) atau siklus pertama parsial, hitung saldo awal siklus dari saldo aktual
+  const usesOpeningBalance = !isPastCycle && (isAccumulatingPos || isPartialFirstCycle);
+  const openingCycleBalance = pos.current_balance - totalIncome + effectivePosExpense;
+  const netCardBalance = isPastCycle && isAccumulatingPos
+    ? totalIncome - effectivePosExpense
+    : usesOpeningBalance
+      ? pos.current_balance
+      : calculatedBalance;
+
+  // Deteksi jika masih ada selisih/drift antara saldo tersimpan (DB) dan hasil kalkulasi transaksi siklus aktif
+  const balanceDrift = !isPastCycle && !isAccumulatingPos && !isPartialFirstCycle
+    ? pos.current_balance - calculatedBalance
+    : 0;
 
   // Budget calculations
   const isGoal = pos.is_goal;
@@ -554,27 +581,95 @@ function PosDetailContent() {
           </div>
         </div>
         {/* Nett calculation info */}
-        <div style={{ padding: "8px 14px", margin: "0 0 6px", borderRadius: "10px", background: "var(--s2)", border: "1px solid var(--border)", fontSize: "11px", color: "var(--muted)", lineHeight: 1.7 }}>
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Budget</span>
-            <span style={{ fontWeight: 700, color: "var(--text)" }} className="font-mono tabular-nums">{formatRp(displayTarget)}</span>
-          </div>
+        <div style={{ padding: "10px 14px", margin: "0 0 8px", borderRadius: "12px", background: "var(--s2)", border: "1px solid var(--border)", fontSize: "11.5px", color: "var(--muted)", lineHeight: 1.75 }}>
+          {!(isPastCycle && isAccumulatingPos) && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>
+                {usesOpeningBalance
+                  ? isAccumulatingPos
+                    ? "Saldo Awal Siklus"
+                    : "Saldo Awal (Siklus Pertama)"
+                  : "Budget"}
+              </span>
+              <span style={{ fontWeight: 700, color: "var(--text)" }} className="font-mono tabular-nums">
+                {formatRp(usesOpeningBalance ? openingCycleBalance : displayTarget)}
+              </span>
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span>Pengeluaran</span>
             <span style={{ fontWeight: 700, color: "var(--red)" }} className="font-mono tabular-nums">-{formatRp(totalExpense)}</span>
           </div>
+          {totalSakuBorrow > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Ditalangi Saku (Pinjam Saku)</span>
+              <span style={{ fontWeight: 700, color: "var(--teal)" }} className="font-mono tabular-nums">+{formatRp(totalSakuBorrow)}</span>
+            </div>
+          )}
           {totalIncome > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>Pemasukan</span>
               <span style={{ fontWeight: 700, color: "var(--teal)" }} className="font-mono tabular-nums">+{formatRp(totalIncome)}</span>
             </div>
           )}
-          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid var(--border)", paddingTop: "4px", marginTop: "4px" }}>
-            <span style={{ fontWeight: 700 }}>Sisa Saldo</span>
-            <span style={{ fontWeight: 900, fontFamily: "var(--font-fraunces), serif", color: (displayTarget + totalIncome - totalExpense) < 0 ? "var(--red)" : "var(--teal)" }} className="font-mono tabular-nums">
-              {formatRp(displayTarget + totalIncome - totalExpense)}
+          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid var(--border)", paddingTop: "5px", marginTop: "5px" }}>
+            <span style={{ fontWeight: 700 }}>
+              {isPastCycle && isAccumulatingPos ? "Arus Kas Siklus Ini" : "Sisa Saldo"}
+            </span>
+            <span style={{ fontWeight: 900, fontFamily: "var(--font-fraunces), serif", color: netCardBalance < 0 ? "var(--red)" : "var(--teal)" }} className="font-mono tabular-nums">
+              {formatRp(netCardBalance)}
             </span>
           </div>
+
+          {balanceDrift !== 0 && (
+            <div
+              style={{
+                marginTop: "8px",
+                padding: "8px 10px",
+                borderRadius: "10px",
+                background: "#fffbeb",
+                border: "1px solid #fde68a",
+                color: "#92400e",
+                fontSize: "11px",
+                lineHeight: 1.5,
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", gap: "6px" }}>
+                <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: "1px", color: "#d97706" }} />
+                <span>
+                  Saldo tersimpan (<strong>{formatRp(pos.current_balance)}</strong>) berbeda{" "}
+                  <strong>{formatRp(Math.abs(balanceDrift))}</strong> dari kalkulasi transaksi siklus ini (
+                  <strong>{formatRp(calculatedBalance)}</strong>).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSyncBalance}
+                disabled={isSyncingBalance}
+                style={{
+                  alignSelf: "flex-start",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "5px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid #f59e0b",
+                  background: "#ffffff",
+                  color: "#b45309",
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  cursor: isSyncingBalance ? "not-allowed" : "pointer",
+                  opacity: isSyncingBalance ? 0.6 : 1,
+                }}
+              >
+                <RefreshCw size={12} className={isSyncingBalance ? "animate-spin" : ""} />
+                <span>{isSyncingBalance ? "Menyinkronkan..." : "Sinkronkan Saldo"}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Transaction List */}
@@ -593,6 +688,7 @@ function PosDetailContent() {
               {txs.map((tx) => {
                 const isIncome = tx.type === "income";
                 const vehicleForTx = getVehicleForTx(tx);
+                const sakuCoverage = getTransactionSakuCoverage(tx);
                 return (
                   <div
                     className="hi"
@@ -650,6 +746,11 @@ function PosDetailContent() {
                             MASUK
                           </span>
                         )}
+                        {sakuCoverage > 0 && (
+                          <span style={{ color: "var(--teal)", fontWeight: 700 }}>
+                            · Tarik Saku {formatRp(sakuCoverage)}
+                          </span>
+                        )}
                         {vehicleForTx && (
                           <span style={{ color: "#b45309", fontWeight: 700 }}>
                             · Riwayat BBM Kendaraan
@@ -697,7 +798,7 @@ function PosDetailContent() {
         cancelText="Batal"
         onConfirm={() => {
           if (deleteTarget) {
-            deleteTransaction(deleteTarget.id);
+            deleteTransaction(deleteTarget.id).catch(() => window.alert("Gagal menghapus transaksi. Muat ulang riwayat."));
             setDeleteTarget(null);
           }
         }}

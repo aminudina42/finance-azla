@@ -13,39 +13,18 @@ import { useRouter, usePathname } from "next/navigation";
 import { supabase } from "./supabase";
 import type { Pos, PosConfigItem, Child, ChildTransaction, Transaction, Cycle, Debt, DebtPayment, CyclePosHistory, SakuTxType, SakuAssetType, Keluarga, Member, StatusKeluarga, DeveloperSettings, MenuIconOverrides } from "./types";
 import { calculateNextGoldBalance, roundGoldGram } from "./saku-utils";
+import { formatLocalDate } from "./pos-balance-utils";
 import GlobalLoader from "@/components/GlobalLoader";
 
-function formatLocalDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
+type PosSnapshot = { pos: Pos[]; cycles: Cycle[]; transactions: Transaction[] };
 
-// ═══ Fallback Mock Data ═══
-const FALLBACK_CYCLES: Cycle[] = [
-  { id: "c4", start_date: "2026-03-25", end_date: "2026-04-24", is_active: true, label: "25 Mar – 24 Apr 2026" },
-  { id: "c3", start_date: "2026-02-25", end_date: "2026-03-24", is_active: false, label: "25 Feb – 24 Mar 2026" },
-  { id: "c2", start_date: "2026-01-25", end_date: "2026-02-24", is_active: false, label: "25 Jan – 24 Feb 2026" },
-  { id: "c1", start_date: "2025-12-25", end_date: "2026-01-24", is_active: false, label: "25 Des – 24 Jan 2026" },
-];
-const FALLBACK_POS: Pos[] = [
-  { id: "p1", name: "Tabungan", icon: "🏦", sub: "Akumulasi otomatis", monthly_target: 2000000, current_balance: 2450000, order_index: 0, is_goal: true, goal_target: 50000000 },
-  { id: "p2", name: "Belanja Dapur", icon: "🍚", sub: "Kebutuhan harian", monthly_target: 1200000, current_balance: 780000, order_index: 1, is_goal: false, goal_target: 0 },
-  { id: "p3", name: "Suami", icon: "👨‍💼", sub: "Uang saku", monthly_target: 1000000, current_balance: 600000, order_index: 2, is_goal: false, goal_target: 0 },
-  { id: "p4", name: "Istri", icon: "👩", sub: "Uang saku", monthly_target: 1000000, current_balance: 150000, order_index: 3, is_goal: false, goal_target: 0 },
-  { id: "p5", name: "Listrik", icon: "⚡", sub: "Token PLN", monthly_target: 500000, current_balance: 350000, order_index: 4, is_goal: false, goal_target: 0 },
-  { id: "p6", name: "Online Shop", icon: "🛒", sub: "E-commerce", monthly_target: 500000, current_balance: -45000, order_index: 5, is_goal: false, goal_target: 0 },
-  { id: "p7", name: "Sabun", icon: "🧴", sub: "Toiletries", monthly_target: 250000, current_balance: 200000, order_index: 6, is_goal: false, goal_target: 0 },
-  { id: "p8", name: "Tagihan", icon: "📱", sub: "Internet, pulsa", monthly_target: 600000, current_balance: 120000, order_index: 7, is_goal: false, goal_target: 0 },
-];
-const FALLBACK_TX: Transaction[] = [];
-const FALLBACK_CHILDREN: Child[] = [
-  { id: "ch1", name: "Raka", icon: "👦", balance: 185000, gold_balance: 0, type: "standalone" },
-  { id: "ch2", name: "Nisa", icon: "👧", balance: 92000, gold_balance: 0, type: "standalone" },
-];
-const FALLBACK_CHILD_TX: ChildTransaction[] = [];
-const FALLBACK_DEBTS: Debt[] = [];
+type PosMutation =
+  | ({ action: "add" } & Pick<Transaction, "pos_id" | "amount" | "type" | "description" | "user_role" | "user_name"> &
+      Partial<Pick<Transaction, "saku_id" | "saku_withdraw_amount" | "created_at">> &
+      { debt_id?: string; notes?: string })
+  | { action: "delete"; transaction_id: string }
+  | { action: "rollback_payment"; payment_id: string }
+  | { action: "sync"; pos_id?: string };
 
 // ═══ Context ═══
 interface AppState {
@@ -57,11 +36,11 @@ interface AppState {
   setGajianDate: (d: number) => void;
   posList: Pos[];
   addPos: (name: string, icon: string, sub: string, amount: number, isGoal?: boolean, goalTarget?: number) => void;
-  updatePos: (id: string, name: string, icon: string, sub: string, amount: number, isGoal?: boolean, goalTarget?: number) => void;
+  updatePos: (id: string, name: string, icon: string, sub: string, amount: number, isGoal?: boolean, goalTarget?: number) => Promise<void>;
   deletePos: (id: string) => void;
   transactions: Transaction[];
   addTransaction: (amount: number, posId: string, userRole?: StatusKeluarga, description?: string, type?: "income" | "expense", userName?: string) => Promise<void> | void;
-  deleteTransaction: (txId: string) => void;
+  deleteTransaction: (txId: string) => Promise<void>;
   children: Child[];
   addSaku: (name: string, icon: string, initialBalance: number, type: "standalone" | "linked", linkedPosId?: string | null, initialGoldBalance?: number) => void;
   updateSaku: (id: string, name: string, icon: string, type: "standalone" | "linked", linkedPosId?: string | null) => void;
@@ -133,6 +112,7 @@ interface AppState {
   isMutating: boolean;
   setIsMutating: (b: boolean) => void;
   recalculateBalances: () => Promise<void>;
+  recalculatePosBalance: (posId: string) => Promise<void>;
   refreshData: () => Promise<void>;
   currentKeluarga: Keluarga | null;
   currentMember: Member | null;
@@ -145,6 +125,7 @@ interface AppState {
   // First cycle setup
   needsFirstCycleSetup: boolean;
   isWaitingForPayday: boolean;
+  isPartialFirstCycle: boolean;
   createFirstCycle: (mode: "now" | "wait", availableBudget?: number, targetGajianDate?: number, targetPosId?: string) => Promise<void>;
   // Quick Menu customization
   quickMenuItems: string[];
@@ -349,12 +330,12 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
   const [menuIconOverrides, setMenuIconOverrides] = useState<MenuIconOverrides>({});
 
   // ── Load from Supabase callback ──
-  const loadData = useCallback(async () => {
+  const loadVersion = useRef(0);
+  const loadData = useCallback(async (afterCommit = false) => {
+    const version = ++loadVersion.current;
     try {
       const queryPromise = Promise.all([
-        supabase.from("pos").select("*").order("order_index"),
-        supabase.from("cycles").select("*").order("start_date", { ascending: false }).order("created_at", { ascending: false }),
-        supabase.from("transactions").select("*").order("created_at", { ascending: false }),
+        supabase.rpc("read_pos_snapshot"),
         supabase.from("children").select("*"),
         supabase.from("child_transactions").select("*").order("created_at", { ascending: false }),
         supabase.from("debts").select("*").order("created_at", { ascending: false }),
@@ -371,12 +352,17 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
         setTimeout(() => reject(new Error("Supabase query timeout")), 8000)
       );
 
-      const [posRes, cycRes, txRes, childRes, ctxRes, debtRes, histRes, settingsRes, debtPayRes,
+      const [snapshotRes, childRes, ctxRes, debtRes, histRes, settingsRes, debtPayRes,
              globalSettingsRes, superadminRes] =
         await Promise.race([queryPromise, timeoutPromise]) as any;
 
       // ── Load Superadmin status ──
       const { data: authSessionData } = await supabase.auth.getSession();
+      if (version !== loadVersion.current) return;
+      const snapshot = snapshotRes.data as PosSnapshot | null;
+      if (snapshotRes.error || !snapshot) {
+        throw new Error("Gagal memuat ulang saldo");
+      }
       const currentEmail = authSessionData.session?.user?.email?.toLowerCase();
       const envSuperadmins = (process.env.NEXT_PUBLIC_SUPERADMIN_EMAILS || "")
         .toLowerCase()
@@ -435,12 +421,10 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
         setMenuIconOverrides(overrides);
       }
 
-      // If ANY query succeeds (no error), we are connected to Supabase
-      const connected = !posRes?.error && !cycRes?.error;
-      if (connected) {
+      {
         setDbConnected(true);
         // Ensure backward compatibility — fill in default values for new fields
-        const posData = ((posRes.data as Pos[]) ?? []).map((p) => ({
+        const posData = snapshot.pos.map((p) => ({
           ...p,
           is_goal: p.is_goal ?? false,
           goal_target: p.goal_target ?? 0,
@@ -448,7 +432,7 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
         setPosList(posData);
 
         // Ensure backward compatibility for transactions
-        const txData = ((txRes.data as Transaction[]) ?? []).map((t) => ({
+        const txData = snapshot.transactions.map((t) => ({
           ...t,
           type: t.type ?? "expense" as const,
           saku_id: t.saku_id ?? null,
@@ -456,8 +440,8 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
         }));
         setTransactions(txData);
 
-        if (cycRes.data && Array.isArray(cycRes.data)) {
-          const sortedCycles = [...(cycRes.data as Cycle[])].sort((a, b) => {
+        if (Array.isArray(snapshot.cycles)) {
+          const sortedCycles = [...snapshot.cycles].sort((a, b) => {
             if (a.is_active && !b.is_active) return -1;
             if (!a.is_active && b.is_active) return 1;
             if (b.start_date !== a.start_date) return b.start_date.localeCompare(a.start_date);
@@ -594,10 +578,12 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
         }
       }
     } catch (err) {
-      console.warn("Supabase query timeout or error, using fallback data:", err);
-      setPosList(FALLBACK_POS);
-      setCycles(FALLBACK_CYCLES);
-      setChildrenList(FALLBACK_CHILDREN);
+      if (version !== loadVersion.current) return;
+      setDbConnected(false);
+      console.warn("Gagal memuat data. Saldo terakhir dipertahankan.", err);
+      if (afterCommit) {
+        window.alert("Perubahan sudah tersimpan. Muat ulang halaman untuk melihat saldo terbaru.");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -751,6 +737,21 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
     [cycles.length]
   );
 
+  // Refresh only after the database commits both the transaction and its balance.
+  const mutatePos = useCallback(async (request: PosMutation) => {
+    setIsMutating(true);
+    try {
+      const { error } = await supabase.rpc("mutate_pos", {
+        p_request: request,
+        p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta",
+      });
+      if (error) throw new Error(error.message);
+      await loadData(true);
+    } finally {
+      setIsMutating(false);
+    }
+  }, [loadData]);
+
   // ── Pos actions ──
   const addPos = useCallback(async (name: string, icon: string, sub: string, amount: number, isGoal: boolean = false, goalTarget: number = 0) => {
     setIsMutating(true);
@@ -771,45 +772,23 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
     setIsMutating(true);
     try {
       const oldPos = posList.find((p) => p.id === id);
-      if (!oldPos) return;
-
-      const diff = amount - oldPos.monthly_target;
-      const newBalance = isGoal ? oldPos.current_balance : oldPos.current_balance + diff;
-
-      setPosList((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                name,
-                icon,
-                sub,
-                monthly_target: amount,
-                current_balance: newBalance,
-                is_goal: isGoal,
-                goal_target: goalTarget,
-              }
-            : p
-        )
-      );
-
-      await supabase
-        .from("pos")
-        .update({
-          name,
-          icon,
-          sub,
-          monthly_target: amount,
-          current_balance: newBalance,
-          is_goal: isGoal,
-          goal_target: goalTarget,
-        })
-        .eq("id", id);
+      if (!oldPos) throw new Error("Pos tidak ditemukan");
+      // Never overwrite a transaction committed while this edit was open.
+      const { data, error } = await supabase.from("pos").update({
+        name, icon, sub, monthly_target: amount, is_goal: isGoal, goal_target: goalTarget,
+        current_balance: oldPos.current_balance + (isGoal ? 0 : amount - oldPos.monthly_target),
+      }).eq("id", id).eq("current_balance", oldPos.current_balance)
+        .eq("monthly_target", oldPos.monthly_target).select().maybeSingle();
+      if (error || !data) {
+        await loadData();
+        throw new Error(error?.message || "Saldo pos berubah. Silakan ulangi perubahan.");
+      }
+      setPosList((prev) => prev.map((p) => p.id === id ? data as Pos : p));
     } finally {
       isMutatingCycleRef.current = false;
       setIsMutating(false);
     }
-  }, [posList]);
+  }, [posList, loadData]);
 
   const deletePos = useCallback(async (id: string) => {
     setIsMutating(true);
@@ -830,96 +809,29 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
   }, [loadData]);
 
   // ── Transaction actions (supports income & expense) ──
-  const addTransaction = useCallback(
+  const saveTransaction = useCallback(
     async (
-      amount: number,
-      posId: string,
-      userRole?: StatusKeluarga,
-      description?: string,
-      type: "income" | "expense" = "expense",
-      userName?: string
+      amount: number, posId: string, userRole?: StatusKeluarga, description?: string,
+      type: "income" | "expense" = "expense", userName?: string,
+      sakuId?: string, sakuWithdrawAmount?: number
     ) => {
-      setIsMutating(true);
-      try {
-        const pos = posList.find((p) => p.id === posId);
-        if (!pos) return;
-        const effectiveRole: StatusKeluarga = userRole || currentMember?.status_keluarga || (currentMember?.role === "admin" ? "suami" : "istri");
-        const effectiveName = userName || currentMember?.display_name || (effectiveRole === "suami" ? "Suami" : effectiveRole === "istri" ? "Istri" : "Anak");
-        const authUserId = sessionUser?.id ?? "unknown";
-
-        const newTx: Transaction = {
-          id: "t" + Date.now(), amount, type, pos_id: posId, pos_name: pos.name, pos_icon: pos.icon,
-          user_id: authUserId, user_name: effectiveName, user_role: effectiveRole,
-          description: description || (type === "income" ? `Pemasukan ${pos.name}` : `Pengeluaran ${pos.name}`),
-          created_at: new Date().toISOString(),
-          keluarga_id: currentKeluarga?.id,
-        };
-        setTransactions((prev) => [newTx, ...prev]);
-
-        // Income adds to balance, expense subtracts
-        const newBalance = type === "income"
-          ? pos.current_balance + amount
-          : pos.current_balance - amount;
-        setPosList((prev) => prev.map((p) => (p.id === posId ? { ...p, current_balance: newBalance } : p)));
-
-        // Sync to Supabase
-        const { data: insertedTx, error: txErr } = await supabase.from("transactions").insert({
-          amount, type, pos_id: posId, pos_name: pos.name, pos_icon: pos.icon,
-          user_id: authUserId, user_name: effectiveName, user_role: effectiveRole,
-          description: newTx.description,
-          keluarga_id: currentKeluarga?.id,
-        }).select().single();
-        if (txErr) {
-          console.error("❌ Gagal simpan transaksi:", txErr.message, txErr.details, txErr.hint);
-          throw new Error(txErr.message || "Gagal menyimpan transaksi ke database.");
-        } else if (insertedTx) {
-          setTransactions((prev) => prev.map((t) => (t.id === newTx.id ? (insertedTx as Transaction) : t)));
-        }
-
-        const { error: posErr } = await supabase.from("pos").update({ current_balance: newBalance }).eq("id", posId);
-        if (posErr) {
-          console.error("❌ Gagal update saldo pos:", posErr.message);
-          throw new Error(posErr.message || "Gagal memperbarui saldo pos.");
-        }
-      } finally {
-        setIsMutating(false);
-      }
+      const pos = posList.find((p) => p.id === posId);
+      if (!pos) throw new Error("Pos tidak ditemukan");
+      const role = userRole || currentMember?.status_keluarga || (currentMember?.role === "admin" ? "suami" : "istri");
+      const name = userName || currentMember?.display_name || (role === "suami" ? "Suami" : role === "istri" ? "Istri" : "Anak");
+      const label = type === "income" ? "Pemasukan " : "Pengeluaran ";
+      await mutatePos({
+        action: "add", pos_id: posId, amount, type, user_role: role, user_name: name,
+        description: description || label + pos.name + (sakuId ? " (tarik Saku)" : ""),
+        saku_id: sakuId, saku_withdraw_amount: sakuWithdrawAmount,
+      });
     },
-    [posList, sessionUser, currentMember, currentKeluarga]
+    [posList, currentMember, mutatePos]
   );
+  const addTransaction = saveTransaction;
 
-  // ── Delete Transaction ──
   const deleteTransaction = useCallback(
-    async (txId: string) => {
-      setIsMutating(true);
-      try {
-        const tx = transactions.find((t) => t.id === txId);
-        if (!tx) return;
-
-        // Restore pos balance
-        const pos = posList.find((p) => p.id === tx.pos_id);
-        if (pos) {
-          const restoredBalance = tx.type === "income"
-            ? pos.current_balance - tx.amount
-            : pos.current_balance + tx.amount;
-          setPosList((prev) => prev.map((p) => (p.id === tx.pos_id ? { ...p, current_balance: restoredBalance } : p)));
-          await supabase.from("pos").update({ current_balance: restoredBalance }).eq("id", tx.pos_id);
-        }
-
-        // Remove transaction from state
-        setTransactions((prev) => prev.filter((t) => t.id !== txId));
-
-        // Delete from Supabase
-        const { error } = await supabase.from("transactions").delete().eq("id", txId);
-        if (error) console.error("❌ Gagal hapus transaksi:", error.message);
-
-        // Also clean up any linked fuel logs to prevent orphan records / double refund
-        await supabase.from("vehicle_fuel_logs").delete().eq("finance_transaction_id", txId);
-      } finally {
-        setIsMutating(false);
-      }
-    },
-    [transactions, posList]
+    (txId: string) => mutatePos({ action: "delete", transaction_id: txId }), [mutatePos]
   );
 
   // ── Saku actions (replaces child actions) ──
@@ -1099,72 +1011,10 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
       sakuWithdrawAmount?: number,
       userName?: string
     ) => {
-      setIsMutating(true);
-      try {
-        const pos = posList.find((p) => p.id === posId);
-        const saku = childrenList.find((c) => c.id === sakuId);
-        if (!pos || !saku || !sakuId || sakuWithdrawAmount === undefined) return;
-
-        const effectiveRole: StatusKeluarga = userRole || currentMember?.status_keluarga || (currentMember?.role === "admin" ? "suami" : "istri");
-        const effectiveName = userName || currentMember?.display_name || (effectiveRole === "suami" ? "Suami" : effectiveRole === "istri" ? "Istri" : "Anak");
-        const authUserId = sessionUser?.id ?? "unknown";
-
-        // 1. Update Pos balance (only deduct portion not covered by Saku to prevent double deduction)
-        const posDeduction = Math.max(0, amount - sakuWithdrawAmount);
-        const newPosBalance = pos.current_balance - posDeduction;
-        setPosList((prev) => prev.map((p) => (p.id === posId ? { ...p, current_balance: newPosBalance } : p)));
-
-        // 2. Deduct from Saku
-        const newSakuBalance = saku.balance - sakuWithdrawAmount;
-        setChildrenList((prev) => prev.map((c) => (c.id === sakuId ? { ...c, balance: newSakuBalance } : c)));
-
-        // 3. Record Pos transaction (with saku reference)
-        const newTx: Transaction = {
-          id: "t" + Date.now(), amount, type: "expense",
-          pos_id: posId, pos_name: pos.name, pos_icon: pos.icon,
-          user_id: authUserId, user_name: effectiveName, user_role: effectiveRole,
-          description: description || `Pengeluaran ${pos.name} (tarik Saku)`,
-          created_at: new Date().toISOString(),
-          saku_id: sakuId,
-          saku_withdraw_amount: sakuWithdrawAmount,
-          keluarga_id: currentKeluarga?.id,
-        };
-        setTransactions((prev) => [newTx, ...prev]);
-
-        // 4. Record Saku transaction
-        const sakuIcon = "🏧";
-        const sakuTx: ChildTransaction = {
-          id: "ct" + Date.now() + 1, child_id: sakuId, type: "withdraw_for_pos",
-          amount: sakuWithdrawAmount, description: `Pinjam untuk Pos ${pos.name}`,
-          icon: sakuIcon, created_at: new Date().toISOString(),
-          ref_cycle_id: null, ref_transaction_id: newTx.id,
-          keluarga_id: currentKeluarga?.id,
-        };
-        setChildTransactions((prev) => [sakuTx, ...prev]);
-
-        // Sync to Supabase
-        const { data: txData } = await supabase.from("transactions").insert({
-          amount, type: "expense", pos_id: posId, pos_name: pos.name, pos_icon: pos.icon,
-          user_id: authUserId, user_name: effectiveName, user_role: effectiveRole,
-          description: newTx.description, saku_id: sakuId, saku_withdraw_amount: sakuWithdrawAmount,
-          keluarga_id: currentKeluarga?.id,
-        }).select().single();
-        if (txData) {
-          setTransactions((prev) => prev.map((t) => (t.id === newTx.id ? (txData as Transaction) : t)));
-        }
-        await supabase.from("pos").update({ current_balance: newPosBalance }).eq("id", posId);
-        await supabase.from("child_transactions").insert({
-          child_id: sakuId, type: "withdraw_for_pos", amount: sakuWithdrawAmount,
-          description: `Pinjam untuk Pos ${pos.name}`, icon: sakuIcon,
-          ref_transaction_id: txData?.id ?? null,
-          keluarga_id: currentKeluarga?.id,
-        });
-        await supabase.from("children").update({ balance: newSakuBalance }).eq("id", sakuId);
-      } finally {
-        setIsMutating(false);
-      }
+      if (!sakuId || !sakuWithdrawAmount) throw new Error("Nominal Saku tidak valid");
+      await saveTransaction(amount, posId, userRole, description, "expense", userName, sakuId, sakuWithdrawAmount);
     },
-    [posList, childrenList, sessionUser, currentMember, currentKeluarga]
+    [saveTransaction]
   );
 
   // ── Saku Return: add money back to Saku ("bayar balik") ──
@@ -1357,154 +1207,31 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
     paymentNotes = "",
     customPaymentDate?: string
   ) => {
-    setIsMutating(true);
-    try {
-      const debt = debts.find((d) => d.id === debtId);
-      const pos = posList.find((p) => p.id === posId);
-      if (!debt || !pos) return;
+    const debt = debts.find((d) => d.id === debtId);
+    if (!debt) throw new Error("Hutang tidak ditemukan");
+    const newPaidMonths = (debt.paid_months || 0) + 1;
+    const effectiveRole: StatusKeluarga = currentMember?.status_keluarga || (currentMember?.role === "admin" ? "suami" : "istri");
+    const effectiveName = currentMember?.display_name || (effectiveRole === "suami" ? "Suami" : effectiveRole === "istri" ? "Istri" : "Anak");
 
-      const newRemaining = Math.max(0, debt.remaining_amount - amount);
-      const newPaidMonths = (debt.paid_months || 0) + 1;
-      setDebts((prev) => prev.map((d) => (d.id === debtId ? { ...d, remaining_amount: newRemaining, paid_months: newPaidMonths } : d)));
+    const todayLocalStr = formatLocalDate(new Date());
+    const paymentDateIso = !customPaymentDate || customPaymentDate === todayLocalStr
+      ? new Date().toISOString()
+      : /^\d{4}-\d{2}-\d{2}$/.test(customPaymentDate)
+        ? new Date(`${customPaymentDate}T12:00:00`).toISOString()
+        : new Date(customPaymentDate).toISOString();
 
-      // Deduct from pos balance
-      const newBalance = pos.current_balance - amount;
-      setPosList((prev) => prev.map((p) => (p.id === posId ? { ...p, current_balance: newBalance } : p)));
+    await mutatePos({
+      action: "add", pos_id: posId, amount, type: "expense",
+      user_role: effectiveRole, user_name: effectiveName,
+      description: "Bayar cicilan ke-" + newPaidMonths + ": " + debt.name + (paymentNotes ? " (" + paymentNotes + ")" : ""),
+      created_at: paymentDateIso, debt_id: debtId, notes: paymentNotes,
+    });
+  }, [debts, currentMember, mutatePos]);
 
-      // Record as expense transaction
-      const authUserId = sessionUser?.id ?? "unknown";
-      const effectiveRole: StatusKeluarga = currentMember?.status_keluarga || (currentMember?.role === "admin" ? "suami" : "istri");
-      const effectiveName = currentMember?.display_name || (effectiveRole === "suami" ? "Suami" : effectiveRole === "istri" ? "Istri" : "Anak");
-
-      const paymentDateIso = customPaymentDate
-        ? new Date(customPaymentDate).toISOString()
-        : new Date().toISOString();
-
-      const txDesc = `Bayar cicilan ke-${newPaidMonths}: ${debt.name}${paymentNotes ? ` (${paymentNotes})` : ""}`;
-      const tempTxId = "t" + Date.now();
-      const newTx: Transaction = {
-        id: tempTxId,
-        amount,
-        type: "expense",
-        pos_id: posId,
-        pos_name: pos.name,
-        pos_icon: pos.icon,
-        user_id: authUserId,
-        user_name: effectiveName,
-        user_role: effectiveRole,
-        description: txDesc,
-        created_at: paymentDateIso,
-        keluarga_id: currentKeluarga?.id,
-      };
-      setTransactions((prev) => [newTx, ...prev]);
-
-      const tempPaymentId = "dp" + Date.now();
-      const newPayment: DebtPayment = {
-        id: tempPaymentId,
-        debt_id: debtId,
-        pos_id: posId,
-        pos_name: pos.name,
-        transaction_id: tempTxId,
-        payment_number: newPaidMonths,
-        amount,
-        payment_date: paymentDateIso,
-        notes: paymentNotes || null,
-        created_by: authUserId,
-        user_name: effectiveName,
-        created_at: new Date().toISOString(),
-        keluarga_id: currentKeluarga?.id,
-      };
-      setDebtPayments((prev) => [newPayment, ...prev]);
-
-      // Sync to Supabase
-      await supabase.from("debts").update({ remaining_amount: newRemaining, paid_months: newPaidMonths }).eq("id", debtId);
-      await supabase.from("pos").update({ current_balance: newBalance }).eq("id", posId);
-
-      const { data: insertedTx, error: debtTxErr } = await supabase.from("transactions").insert({
-        amount,
-        type: "expense",
-        pos_id: posId,
-        pos_name: pos.name,
-        pos_icon: pos.icon,
-        user_id: authUserId,
-        user_name: effectiveName,
-        user_role: effectiveRole,
-        description: newTx.description,
-        created_at: paymentDateIso,
-        keluarga_id: currentKeluarga?.id,
-      }).select().single();
-
-      if (debtTxErr) {
-        console.error("❌ Gagal simpan transaksi cicilan:", debtTxErr.message);
-      }
-
-      const realTxId = insertedTx?.id || tempTxId;
-      if (insertedTx) {
-        setTransactions((prev) => prev.map((t) => (t.id === tempTxId ? { ...t, id: realTxId } : t)));
-      }
-
-      const { data: insertedPay, error: payErr } = await supabase.from("debt_payments").insert({
-        debt_id: debtId,
-        pos_id: posId,
-        transaction_id: realTxId,
-        payment_number: newPaidMonths,
-        amount,
-        payment_date: paymentDateIso,
-        notes: paymentNotes || null,
-        created_by: authUserId,
-        keluarga_id: currentKeluarga?.id,
-      }).select().single();
-
-      if (payErr) {
-        console.error("❌ Gagal simpan riwayat angsuran:", payErr.message);
-      } else if (insertedPay) {
-        setDebtPayments((prev) => prev.map((p) => (p.id === tempPaymentId ? { ...insertedPay, pos_name: pos.name, user_name: effectiveName } : p)));
-      }
-    } finally {
-      isMutatingCycleRef.current = false;
-      setIsMutating(false);
-    }
-  }, [debts, posList, sessionUser, currentMember, currentKeluarga]);
-
-  const rollbackDebtPayment = useCallback(async (paymentId: string) => {
-    setIsMutating(true);
-    try {
-      const payment = debtPayments.find((p) => p.id === paymentId);
-      if (!payment) return;
-
-      const debt = debts.find((d) => d.id === payment.debt_id);
-      const pos = payment.pos_id ? posList.find((p) => p.id === payment.pos_id) : null;
-
-      // 1. Restore debt remaining_amount and decrement paid_months
-      const newRemaining = debt ? debt.remaining_amount + payment.amount : payment.amount;
-      const newPaidMonths = debt ? Math.max(0, (debt.paid_months || 0) - 1) : 0;
-
-      if (debt) {
-        setDebts((prev) => prev.map((d) => (d.id === debt.id ? { ...d, remaining_amount: newRemaining, paid_months: newPaidMonths } : d)));
-        await supabase.from("debts").update({ remaining_amount: newRemaining, paid_months: newPaidMonths }).eq("id", debt.id);
-      }
-
-      // 2. Restore pos balance
-      if (pos) {
-        const newBalance = pos.current_balance + payment.amount;
-        setPosList((prev) => prev.map((p) => (p.id === pos.id ? { ...p, current_balance: newBalance } : p)));
-        await supabase.from("pos").update({ current_balance: newBalance }).eq("id", pos.id);
-      }
-
-      // 3. Remove transaction if linked
-      if (payment.transaction_id) {
-        setTransactions((prev) => prev.filter((t) => t.id !== payment.transaction_id));
-        await supabase.from("transactions").delete().eq("id", payment.transaction_id);
-      }
-
-      // 4. Remove debt_payment
-      setDebtPayments((prev) => prev.filter((p) => p.id !== paymentId));
-      await supabase.from("debt_payments").delete().eq("id", paymentId);
-    } finally {
-      isMutatingCycleRef.current = false;
-      setIsMutating(false);
-    }
-  }, [debtPayments, debts, posList]);
+  const rollbackDebtPayment = useCallback(
+    (paymentId: string) => mutatePos({ action: "rollback_payment", payment_id: paymentId }),
+    [mutatePos]
+  );
 
   // ── Helper to persist settings per family ──
   const upsertSetting = useCallback(async (key: string, value: string, targetKeluargaId?: string) => {
@@ -2013,50 +1740,12 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
     }
   }, []);
 
-  // ── Recalculate all pos balances from transactions ──
-  const recalculateBalances = useCallback(async () => {
-    setIsMutating(true);
-    try {
-      const activeCycle = cycles[0];
-      if (!activeCycle) return;
-
-      const cycleStart = new Date(activeCycle.start_date + "T00:00:00");
-
-      const updatedPos = posList.map((p) => {
-        // For goal and tabungan pos, we cannot simply reset to monthly_target — their balances accumulate across cycles
-        if (p.is_goal || p.name === "Tabungan") {
-          return p;
-        }
-
-        // Get all transactions for this pos in the active cycle
-        const posTxs = transactions.filter((t) => {
-          const d = new Date(t.created_at);
-          return t.pos_id === p.id && d >= cycleStart;
-        });
-
-        const income = posTxs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
-        const expense = posTxs.filter((t) => t.type !== "income").reduce((s, t) => s + t.amount, 0);
-
-        // For regular pos, balance = monthly_target + income - expense
-        const correctBalance = p.monthly_target + income - expense;
-
-        return { ...p, current_balance: correctBalance };
-      });
-
-      setPosList(updatedPos);
-
-      // Sync all corrected balances to Supabase
-      for (const p of updatedPos) {
-        const { error } = await supabase.from("pos").update({ current_balance: p.current_balance }).eq("id", p.id);
-        if (error) console.error(`❌ Gagal update saldo ${p.name}:`, error.message);
-      }
-
-      console.log("✅ Semua saldo pos berhasil disinkronisasi dari data transaksi.");
-    } finally {
-      isMutatingCycleRef.current = false;
-      setIsMutating(false);
-    }
-  }, [posList, transactions, cycles]);
+  const recalculatePosBalance = useCallback(
+    (posId: string) => mutatePos({ action: "sync", pos_id: posId }), [mutatePos]
+  );
+  const recalculateBalances = useCallback(
+    () => mutatePos({ action: "sync" }), [mutatePos]
+  );
 
   const logout = useCallback(async () => {
     setIsLoading(true);
@@ -2332,6 +2021,12 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
     firstSetupComplete &&
     firstSetupMode === "wait";
 
+  const isPartialFirstCycle =
+    dbConnected &&
+    firstSetupComplete &&
+    firstSetupMode === "now" &&
+    cycles.length === 1;
+
   const value: AppState = {
     cycles, cycleIndex, setCycleIndex, shiftCycle,
     gajianDate, setGajianDate: updateGajianDate,
@@ -2348,11 +2043,12 @@ export function AppProvider({ children: reactChildren }: { children: ReactNode }
     isNavigating, setIsNavigating,
     isMutating, setIsMutating,
     recalculateBalances,
+    recalculatePosBalance,
     refreshData: loadData,
     currentKeluarga, currentMember,
     sessionUser, logout,
     updateMember, removeMember, leaveFamily, refreshMember,
-    needsFirstCycleSetup, isWaitingForPayday, createFirstCycle,
+    needsFirstCycleSetup, isWaitingForPayday, isPartialFirstCycle, createFirstCycle,
     quickMenuItems, updateQuickMenuItems,
     isSuperadmin, developerSettings, menuIconOverrides,
     updateDeveloperSettings, updateMenuIconOverride,

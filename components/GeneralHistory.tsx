@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { useApp } from "@/lib/store";
 import type { Transaction } from "@/lib/types";
+import { filterTransactionsByCycle } from "@/lib/pos-balance-utils";
 import ConfirmModal from "@/components/Modals/ConfirmModal";
 
 function formatRp(n: number): string {
@@ -52,17 +53,8 @@ export default function GeneralHistory() {
 
   // Transactions filtered by cycle only (for summary totals)
   const cycleFiltered = useMemo(() => {
-    return transactions.filter((tx) => {
-      if (selectedCycle) {
-        const txDate = new Date(tx.created_at);
-        const start = new Date(selectedCycle.start_date + "T00:00:00");
-        const end = new Date(selectedCycle.end_date + "T23:59:59");
-        const isLatestCycle = selectedCycle.id === cycles[0]?.id;
-        if (txDate < start) return false;
-        if (!isLatestCycle && txDate > end) return false;
-      }
-      return true;
-    });
+    if (!selectedCycle) return transactions;
+    return filterTransactionsByCycle(transactions, selectedCycle, cycles);
   }, [transactions, selectedCycle, cycles]);
 
   // Transactions filtered by cycle + pos + type (for display)
@@ -101,12 +93,16 @@ export default function GeneralHistory() {
     setDeleteTarget(tx);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (deleteTarget) {
       const desc = deleteTarget.description;
-      deleteTransaction(deleteTarget.id);
       setDeleteTarget(null);
-      setToastMessage(`Transaksi "${desc}" berhasil dihapus.`);
+      try {
+        await deleteTransaction(deleteTarget.id);
+        setToastMessage(`Transaksi "${desc}" berhasil dihapus.`);
+      } catch {
+        setToastMessage("Gagal menghapus transaksi. Muat ulang riwayat.");
+      }
       setTimeout(() => setToastMessage(null), 2500);
     }
   };
