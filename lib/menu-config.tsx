@@ -227,6 +227,17 @@ export const AVAILABLE_MENUS: MenuItem[] = [
     ),
   },
   {
+    id: "art",
+    name: "Manajemen ART",
+    desc: "Absensi & gaji",
+    path: "/art",
+    iconBg: "#def7ee",
+    quickClass: "green-bg",
+    iconSrc: "/logo/icon-menu-art.svg",
+    iconModal: <MenuIcon src="/logo/icon-menu-art.svg" alt="Manajemen ART" size={44} />,
+    iconQuick: <MenuIcon src="/logo/icon-menu-art.svg" alt="Manajemen ART" size={42} />,
+  },
+  {
     id: "kendaraan",
     name: "Kendaraan",
     desc: "Pajak & servis",

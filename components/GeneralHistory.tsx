@@ -100,8 +100,10 @@ export default function GeneralHistory() {
       try {
         await deleteTransaction(deleteTarget.id);
         setToastMessage(`Transaksi "${desc}" berhasil dihapus.`);
-      } catch {
-        setToastMessage("Gagal menghapus transaksi. Muat ulang riwayat.");
+      } catch (err) {
+        setToastMessage(err instanceof Error && err.message.includes("Manajemen ART")
+          ? "Batalkan pembayaran dari Manajemen ART → Riwayat."
+          : "Gagal menghapus transaksi. Muat ulang riwayat.");
       }
       setTimeout(() => setToastMessage(null), 2500);
     }

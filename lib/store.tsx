@@ -113,7 +113,7 @@ interface AppState {
   setIsMutating: (b: boolean) => void;
   recalculateBalances: () => Promise<void>;
   recalculatePosBalance: (posId: string) => Promise<void>;
-  refreshData: () => Promise<void>;
+  refreshData: (afterCommit?: boolean) => Promise<void>;
   currentKeluarga: Keluarga | null;
   currentMember: Member | null;
   sessionUser: any;

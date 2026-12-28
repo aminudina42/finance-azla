@@ -798,7 +798,11 @@ function PosDetailContent() {
         cancelText="Batal"
         onConfirm={() => {
           if (deleteTarget) {
-            deleteTransaction(deleteTarget.id).catch(() => window.alert("Gagal menghapus transaksi. Muat ulang riwayat."));
+            deleteTransaction(deleteTarget.id).catch(err => window.alert(
+              err instanceof Error && err.message.includes("Manajemen ART")
+                ? "Batalkan pembayaran dari Manajemen ART → Riwayat."
+                : "Gagal menghapus transaksi. Muat ulang riwayat."
+            ));
             setDeleteTarget(null);
           }
         }}

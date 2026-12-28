@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { CalendarCheck } from "lucide-react";
+import { useArt } from "@/lib/art-service";
+import { artDaysBetween } from "@/lib/art-calendar";
 import { useApp } from "@/lib/store";
 import { getHealthFamilyMembers } from "@/lib/health-service";
 import { formatRp } from "@/lib/debt-utils";
@@ -95,6 +98,8 @@ export default function ReminderFlagbox({
 }: ReminderFlagboxProps) {
   const router = useRouter();
   const { sessionUser, transactions } = useApp();
+  const { profiles, charges, today } = useArt(true);
+  const artKey = `art_dismissed_${keluargaId}_${currentMember?.id}_${today}`;
 
   const isClient = useSyncExternalStore(
     emptySubscribe,
@@ -198,6 +203,17 @@ export default function ReminderFlagbox({
     window.addEventListener("storage", callback);
     return () => window.removeEventListener("storage", callback);
   }, []);
+
+  const artHidden = useSyncExternalStore(subscribeStorage, () => {
+    try { return localStorage.getItem(artKey) === "true"; }
+    catch { return false; }
+  }, () => false);
+  const dismissArt = useCallback(() => {
+    setDismissedMap(previous => ({ ...previous, [artKey]: true }));
+    try { localStorage.setItem(artKey, "true"); }
+    catch { /* The in-memory dismissal still works without storage. */ }
+  }, [artKey]);
+  const hideArt = artHidden || !!dismissedMap[artKey];
 
   const isBdayStoredDismissed = useSyncExternalStore(
     subscribeStorage,
@@ -352,12 +368,13 @@ export default function ReminderFlagbox({
   const activeSlides = useMemo(() => {
     const list: Array<{
       id: string;
-      type: "birthday" | "expense" | "debt";
+      type: "birthday" | "expense" | "debt" | "art";
       badge: { text: string; bg: string; color: string; border?: string };
       emoji: string | React.ReactNode;
       title: string;
       subtitle: string;
       highlight?: string;
+      overdue?: boolean;
       bgGradient: string;
       borderColor: string;
       primaryCta: { label: string; action: () => void; bg?: string };
@@ -470,7 +487,44 @@ export default function ReminderFlagbox({
       });
     }
 
-    // 3. SLIDE CATAT PENGELUARAN 18:00 (Prioritas 3)
+    if (!hideArt && charges.length) {
+      const due = charges.filter(item => !item.payment_id && item.due_date <= today && item.amount > 0)
+        .sort((a, b) => a.due_date.localeCompare(b.due_date));
+      if (due.length) {
+        const totals = new Map<string, number>();
+        for (const item of due) {
+          totals.set(item.profile_id, (totals.get(item.profile_id) ?? 0) + item.amount);
+        }
+        const details = Array.from(totals, ([id, total]) =>
+          `${profiles.find(person => person.id === id)?.name ?? "ART"} · ${formatRp(total)}`);
+        const late = artDaysBetween(due[0].due_date, today);
+        const salary = due.some(item => item.kind === "salary");
+        const optional = charges.reduce((sum, item) => sum + (
+          totals.has(item.profile_id) && !item.payment_id && item.kind !== "salary" && item.due_date > today
+            ? item.amount : 0), 0);
+        list.push({
+          id: "art-slide",
+          type: "art",
+          overdue: late > 0,
+          badge: { text: late ? `Terlambat ${late} hari` : "Jatuh tempo hari ini", bg: late ? "#b91c1c" : "#0f766e", color: "#fff" },
+          emoji: <CalendarCheck size={25} color="#0f766e" />,
+          title: `${salary ? "Gaji ART" : "Pembayaran ART"} · ${formatRp(due.reduce((sum, item) => sum + item.amount, 0))}`,
+          subtitle: details.join(" • "),
+          highlight: optional ? `Bisa disertakan lebih awal: ${formatRp(optional)}` : undefined,
+          bgGradient: late ? "#fff1f2" : "#ecfdf5",
+          borderColor: late ? "#fecaca" : "#a7f3d0",
+          primaryCta: {
+            label: "Lihat & Bayar",
+            action: () => router.push(totals.size === 1 ? "/art?pay=" + due[0].profile_id : "/art"),
+            bg: "#0f766e",
+          },
+          secondaryCta: { label: "Nanti Saja", action: dismissArt },
+          onDismiss: dismissArt,
+        });
+      }
+    }
+
+    // Pengingat catat pengeluaran
     if (isExpenseTimeTriggered && !hasRecordedExpenseToday && !isExpenseDismissed) {
       list.push({
         id: "expense-slide",
@@ -510,6 +564,11 @@ export default function ReminderFlagbox({
     birthdayMembers,
     isBirthdayDismissed,
     isDebtDismissed,
+    charges,
+    profiles,
+    today,
+    hideArt,
+    dismissArt,
     isExpenseDismissed,
     birthdayIdx,
     currentMember,
@@ -592,7 +651,7 @@ export default function ReminderFlagbox({
                 className={
                   slide.type === "birthday"
                     ? "reminder-slide-bday"
-                    : slide.type === "debt"
+                    : slide.type === "debt" || slide.overdue
                     ? "reminder-slide-debt"
                     : "reminder-slide-expense"
                 }
@@ -733,6 +792,11 @@ export default function ReminderFlagbox({
                     >
                       {slide.subtitle}
                     </p>
+                    {slide.type === "art" && slide.highlight && (
+                      <p className="reminder-desc" style={{ margin: "4px 0 0", fontSize: "12px" }}>
+                        {slide.highlight}
+                      </p>
+                    )}
                   </div>
                 </div>
 
