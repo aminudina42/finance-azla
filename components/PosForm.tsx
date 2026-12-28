@@ -1,62 +1,36 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import Modal from "@/components/Modal";
+import { useState } from "react";
+import type { Pos } from "@/lib/types";
 import VectorIconPicker from "@/components/ui/vector-icon-picker";
 
-interface EditPosModalProps {
-  isOpen: boolean;
+interface PosFormProps {
+  pos?: Pos;
   onClose: () => void;
-  posName: string;
-  posEmoji: string;
-  posSub: string;
-  posAmount: number;
-  posIsGoal?: boolean;
-  posGoalTarget?: number;
-  onSave: (name: string, emoji: string, sub: string, amount: number, isGoal: boolean, goalTarget: number) => void;
-  title?: string;
+  onSave: (name: string, icon: string, sub: string, amount: number, isGoal: boolean, goalTarget: number) => void | Promise<void>;
 }
 
-export default function EditPosModal({
-  isOpen,
-  onClose,
-  posName,
-  posEmoji,
-  posSub,
-  posAmount,
-  posIsGoal = false,
-  posGoalTarget = 0,
-  onSave,
-  title = "Edit Pos Keuangan",
-}: EditPosModalProps) {
-  const [name, setName] = useState(posName);
-  const [emoji, setEmoji] = useState(posEmoji);
-  const [sub, setSub] = useState(posSub);
-  const [amountStr, setAmountStr] = useState(posAmount ? posAmount.toLocaleString("id-ID") : "");
-  const [isGoal, setIsGoal] = useState(posIsGoal);
-  const [goalTargetStr, setGoalTargetStr] = useState(posGoalTarget ? posGoalTarget.toLocaleString("id-ID") : "");
+export default function PosForm({ pos, onClose, onSave }: PosFormProps) {
+  const [name, setName] = useState(pos?.name ?? "");
+  const [emoji, setEmoji] = useState(pos?.icon ?? "wallet");
+  const [sub, setSub] = useState(pos?.sub ?? "");
+  const [amountStr, setAmountStr] = useState(pos?.monthly_target ? pos.monthly_target.toLocaleString("id-ID") : "");
+  const [isGoal, setIsGoal] = useState(pos?.is_goal ?? false);
+  const [goalTargetStr, setGoalTargetStr] = useState(pos?.goal_target ? pos.goal_target.toLocaleString("id-ID") : "");
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setName(posName);
-    setEmoji(posEmoji);
-    setSub(posSub);
-    setAmountStr(posAmount ? posAmount.toLocaleString("id-ID") : "");
-    setIsGoal(posIsGoal);
-    setGoalTargetStr(posGoalTarget ? posGoalTarget.toLocaleString("id-ID") : "");
-    setSubmitting(false);
-  }, [posName, posEmoji, posSub, posAmount, posIsGoal, posGoalTarget, isOpen]);
 
   const handleSave = async () => {
     if (!name.trim() || submitting) return;
     const rawNum = Number(amountStr.replace(/\D/g, ""));
     const rawGoal = Number(goalTargetStr.replace(/\D/g, ""));
+    setError("");
     setSubmitting(true);
     try {
       await onSave(name.trim(), emoji, sub, rawNum, isGoal, isGoal ? rawGoal : 0);
       onClose();
     } catch (err) {
-      console.error(err);
+      setError(err instanceof Error ? err.message : "Gagal menyimpan pos. Silakan coba lagi.");
       setSubmitting(false);
     }
   };
@@ -80,8 +54,7 @@ export default function EditPosModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} isLocked={submitting}>
-      <div className="mt">{title}</div>
+    <>
       <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
         <div className="fg">
           <div className="fl">Nama Pos</div>
@@ -211,6 +184,7 @@ export default function EditPosModal({
           </div>
         )}
       </div>
+      {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
       <div className="m-actions">
         <button className="m-cancel" onClick={onClose} disabled={submitting}>
           Batal
@@ -219,6 +193,6 @@ export default function EditPosModal({
           {submitting ? "Menyimpan..." : "Simpan"}
         </button>
       </div>
-    </Modal>
+    </>
   );
 }

@@ -6,7 +6,6 @@ import { useApp } from "@/lib/store";
 import type { Pos } from "@/lib/types";
 import CyclePickerModal from "@/components/Modals/CyclePickerModal";
 import GajianModal from "@/components/Modals/GajianModal";
-import EditPosModal from "@/components/Modals/EditPosModal";
 import GeneralHistory from "@/components/GeneralHistory";
 import AppHeader from "@/components/Dashboard/AppHeader";
 import BudgetSummaryCard from "@/components/Dashboard/BudgetSummaryCard";
@@ -52,7 +51,6 @@ export default function Home() {
     gajianDate,
     setGajianDate,
     posList,
-    updatePos,
     startNewCycle,
     debts,
     debtPayments,
@@ -70,7 +68,6 @@ export default function Home() {
   const [showCycleModal, setShowCycleModal] = useState(false);
   const [showGajianModal, setShowGajianModal] = useState(false);
   const [showNewCycleModal, setShowNewCycleModal] = useState(false);
-  const [editingPos, setEditingPos] = useState<Pos | null>(null);
   const [activeTab, setActiveTab] = useState<"pos" | "history">("pos");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -408,7 +405,7 @@ export default function Home() {
             <PosCard
               key={pos.id}
               pos={pos}
-              onOpenMenu={(p) => setEditingPos(p)}
+              onOpenMenu={(p) => router.push(`/dompet/${encodeURIComponent(p.id)}/edit`)}
               isHideNominal={isHideNominal}
               cycleId={selectedCycle?.id}
             />
@@ -462,24 +459,6 @@ export default function Home() {
         currentDate={gajianDate}
         onSave={(d) => setGajianDate(d)}
       />
-
-      {editingPos && (
-        <EditPosModal
-          isOpen={Boolean(editingPos)}
-          onClose={() => setEditingPos(null)}
-          posName={editingPos.name}
-          posEmoji={editingPos.icon}
-          posSub={editingPos.sub}
-          posAmount={editingPos.monthly_target}
-          posIsGoal={editingPos.is_goal}
-          posGoalTarget={editingPos.goal_target}
-          onSave={(name, emoji, sub, amount, isGoal, goalTarget) => {
-            updatePos(editingPos.id, name, emoji, sub, amount, isGoal, goalTarget)
-              .catch((error) => showToast(error.message));
-            setEditingPos(null);
-          }}
-        />
-      )}
 
       {/* First Cycle Setup Modal (shown for first-time users) */}
       <FirstCycleSetupModal

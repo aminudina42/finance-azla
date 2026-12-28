@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useApp } from "@/lib/store";
-import EditPosModal from "@/components/Modals/EditPosModal";
+import Modal from "@/components/Modal";
+import PosForm from "@/components/PosForm";
 import AlertModal from "@/components/Modals/AlertModal";
 import PageHeader from "@/components/PageHeader";
 import Skeleton from "@/components/Skeleton";
@@ -18,18 +19,9 @@ function formatRp(n: number): string {
 }
 
 export default function DompetPage() {
-  const { posList, addPos, updatePos, deletePos, isLoading } = useApp();
+  const { posList, addPos, deletePos, isLoading } = useApp();
 
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editSub, setEditSub] = useState("");
-  const [editIcon, setEditIcon] = useState("wallet");
-  const [editAmount, setEditAmount] = useState(0);
-  const [editIsGoal, setEditIsGoal] = useState(false);
-  const [editGoalTarget, setEditGoalTarget] = useState(0);
-  const [isAddMode, setIsAddMode] = useState(false);
-
+  const [showAddModal, setShowAddModal] = useState(false);
   const [alertConfig, setAlertConfig] = useState<{
     isOpen: boolean;
     title: string;
@@ -50,45 +42,7 @@ export default function DompetPage() {
     .filter((p) => !p.is_goal)
     .reduce((sum, p) => sum + p.current_balance, 0);
 
-  const openEdit = (p: Pos) => {
-    setEditingId(p.id);
-    setEditName(p.name);
-    setEditSub(p.sub || "");
-    setEditIcon(p.icon);
-    setEditAmount(p.monthly_target);
-    setEditIsGoal(p.is_goal ?? false);
-    setEditGoalTarget(p.goal_target ?? 0);
-    setIsAddMode(false);
-    setShowEditModal(true);
-  };
-
-  const openAdd = () => {
-    setEditingId(null);
-    setEditName("");
-    setEditSub("");
-    setEditIcon("wallet");
-    setEditAmount(0);
-    setEditIsGoal(false);
-    setEditGoalTarget(0);
-    setIsAddMode(true);
-    setShowEditModal(true);
-  };
-
-  const handleSave = (
-    name: string,
-    emoji: string,
-    sub: string,
-    amount: number,
-    isGoal: boolean,
-    goalTarget: number
-  ) => {
-    if (isAddMode) {
-      addPos(name, emoji, sub, amount, isGoal, goalTarget);
-    } else if (editingId) {
-      updatePos(editingId, name, emoji, sub, amount, isGoal, goalTarget)
-        .catch((error) => window.alert(error.message));
-    }
-  };
+  const openAdd = () => setShowAddModal(true);
 
   const handleDeletePos = (pos: Pos) => {
     setAlertConfig({
@@ -420,12 +374,11 @@ export default function DompetPage() {
             </div>
             <div className="pos-amt font-mono tabular-nums" style={{ color: "var(--navy)", fontWeight: 700 }}>{formatRp(pos.monthly_target)}</div>
             <div className="row-acts">
-              <div
+              <Link
                 className="ib e"
-                onClick={() => openEdit(pos)}
+                href={`/dompet/${encodeURIComponent(pos.id)}/edit`}
                 title="Edit Pos"
-                role="button"
-                tabIndex={0}
+                aria-label={`Edit pos ${pos.name}`}
                 style={{
                   background: "var(--s1)",
                   border: "1px solid var(--border)",
@@ -435,7 +388,7 @@ export default function DompetPage() {
                 }}
               >
                 <Pencil size={13} className="text-muted-foreground" />
-              </div>
+              </Link>
               <div
                 className="ib d"
                 onClick={() => handleDeletePos(pos)}
@@ -490,19 +443,12 @@ export default function DompetPage() {
         </button>
       </div>
 
-      {/* Modal Edit / Tambah Pos */}
-      <EditPosModal
-        isOpen={showEditModal}
-        onClose={() => setShowEditModal(false)}
-        posName={editName}
-        posSub={editSub}
-        posEmoji={editIcon}
-        posAmount={editAmount}
-        posIsGoal={editIsGoal}
-        posGoalTarget={editGoalTarget}
-        onSave={handleSave}
-        title={isAddMode ? "Tambah Pos Baru" : "Edit Pos Keuangan"}
-      />
+      <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)}>
+        <div className="mt">Tambah Pos Baru</div>
+        {showAddModal && (
+          <PosForm onClose={() => setShowAddModal(false)} onSave={addPos} />
+        )}
+      </Modal>
 
       {/* Alert / Konfirmasi Modal */}
       <AlertModal
