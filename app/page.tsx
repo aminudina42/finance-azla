@@ -412,7 +412,7 @@ export default function Home() {
           ))}
         </section>
       ) : (
-        <section id="history-content" className="history-wrap" aria-label="Riwayat transaksi">
+        <section id="history-content" className="history-wrap pt-4" aria-label="Riwayat transaksi">
           <GeneralHistory />
         </section>
       )}
