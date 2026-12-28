@@ -771,7 +771,7 @@
 
   /* Unified Reminder Flagbox Carousel */
   .reminder-flagbox-container {
-    margin: 0 20px 16px;
+    margin: 16px 20px;
     position: relative;
     z-index: 5;
   }

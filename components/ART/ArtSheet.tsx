@@ -119,8 +119,9 @@ function ProfileFields({
       </label>
       {!person && (
         <p className={hint}>
-          Gaji penuh akan dicatat setiap bulan sejak tanggal mulai, termasuk
-          bulan yang sudah lewat.
+          Gaji pertama jatuh pada tanggal gajian setelah hari pertama kerja.
+          Jika mulai tepat pada atau setelah tanggal gajian, gaji pertama
+          jatuh bulan berikutnya. Periode yang sudah lewat ikut dicatat.
         </p>
       )}
       <label>
