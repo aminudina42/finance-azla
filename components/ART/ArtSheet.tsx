@@ -2,6 +2,7 @@ import { useState } from "react";
 import Modal from "@/components/Modal";
 import { useApp } from "@/lib/store";
 import type { ArtProfile } from "@/lib/art-service";
+import { artPayday, artToday } from "@/lib/art-calendar";
 import {
   chargeTitle,
   currency,
@@ -79,6 +80,8 @@ function ProfileFields({
   person?: ArtProfile;
   today: string;
 }) {
+  const lastDay = Number(artPayday(today.slice(0, 7), 31).slice(-2));
+  const keepSchedule = !!person && person.pay_day > lastDay;
   return (
     <>
       <label>
@@ -127,18 +130,25 @@ function ProfileFields({
         </label>
         <label>
           Tanggal gajian
-          <input
+          <select
             className={field}
             name="pay_day"
-            type="number"
-            inputMode="numeric"
             required
-            min={1}
-            max={31}
-            defaultValue={person?.pay_day ?? 28}
-          />
+            defaultValue={keepSchedule ? "keep" : person?.pay_day ?? 28}
+          >
+            {keepSchedule && <option value="keep">{lastDay} (jadwal lama)</option>}
+            {Array.from({ length: lastDay }, (_, index) => (
+              <option key={index + 1} value={index + 1}>{index + 1}</option>
+            ))}
+          </select>
         </label>
       </div>
+      {keepSchedule && (
+        <p className={hint}>
+          Jadwal tanggal {person.pay_day} jatuh pada tanggal {lastDay} bulan ini.
+          Pilih “jadwal lama” agar tanggal semula tetap berlaku pada bulan berikutnya.
+        </p>
+      )}
       <label>
         Gaji bulanan (Rp)
         <input
@@ -337,7 +347,14 @@ export default function ArtSheet({ sheet, data, today, close, open }: Props) {
         case "cancel":
           await data.mutate("cancel", { id: sheet.id });
           break;
-        case "profile":
+        case "profile": {
+          const selected = form.get("pay_day");
+          const keepSchedule = selected === "keep" && !!sheet.person;
+          const payDay = keepSchedule ? sheet.person!.pay_day : Number(selected);
+          const lastDay = Number(artPayday(artToday().slice(0, 7), 31).slice(-2));
+          if (!keepSchedule && (!Number.isInteger(payDay) || payDay < 1 || payDay > lastDay)) {
+            throw new Error(`Pilih tanggal gajian antara 1 dan ${lastDay} untuk bulan ini.`);
+          }
           if (
             form.has("end") &&
             !window.confirm(
@@ -353,10 +370,11 @@ export default function ArtSheet({ sheet, data, today, close, open }: Props) {
             salary: Number(form.get("salary")),
             meal: Number(form.get("meal")),
             target: Number(form.get("target")),
-            pay_day: Number(form.get("pay_day")),
+            pay_day: payDay,
             immediate: form.get("immediate") === "yes",
           });
           break;
+        }
         case "pay":
           await data.mutate("pay", {
             ids: sheet.items.map((c) => c.id),

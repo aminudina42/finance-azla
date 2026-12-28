@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/store";
 import PageHeader from "@/components/PageHeader";
 import { useArt, type ArtProfile } from "@/lib/art-service";
-import { artShiftMonth, artToday } from "@/lib/art-calendar";
+import { artPayday, artShiftMonth, artToday } from "@/lib/art-calendar";
 import {
   card,
   currency,
@@ -63,7 +63,7 @@ function ArtDashboard() {
           person
             ? person.end_date
               ? "Nonaktif"
-              : "Gajian tanggal " + person.pay_day
+              : "Gajian tanggal " + Number(artPayday(month, person.pay_day).slice(-2))
             : "Kehadiran dan gaji"
         }
         backHref="/menu"
@@ -190,7 +190,7 @@ function ArtDashboard() {
                               ? "Nonaktif"
                               : currency(p.salary) +
                                 "/bulan · Tgl " +
-                                p.pay_day}
+                                Number(artPayday(month, p.pay_day).slice(-2))}
                           </span>
                         </span>
                         <span aria-hidden className="text-xl">
