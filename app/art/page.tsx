@@ -18,6 +18,9 @@ import {
   total,
   unpaid,
   weekRows,
+  worked,
+  workLabels,
+  weekdays,
   type Sheet,
 } from "@/components/ART/shared";
 import {
@@ -63,7 +66,8 @@ function ArtDashboard() {
           person
             ? person.end_date
               ? "Nonaktif"
-              : "Gajian tanggal " + Number(artPayday(month, person.pay_day).slice(-2))
+              : "Gajian tanggal " +
+                Number(artPayday(month, person.pay_day).slice(-2))
             : "Kehadiran dan gaji"
         }
         backHref="/menu"
@@ -164,7 +168,10 @@ function ArtDashboard() {
                   const count = weekRows(p, today, data.attendance).length;
                   const target = termsOn(p, today).target;
                   const days = data.attendance.filter(
-                    (a) => a.profile_id === p.id && a.date.startsWith(month),
+                    (a) =>
+                      worked(a) &&
+                      a.profile_id === p.id &&
+                      a.date.startsWith(month),
                   ).length;
                   const outstanding = total(
                     unpaid(data.charges.filter((c) => c.profile_id === p.id)),
@@ -217,7 +224,18 @@ function ArtDashboard() {
                         </>
                       )}
                       <p className={hint + " mt-3"}>
-                        {days} kali hadir · {monthTitle(month)}
+                        {p.work_type !== "flexible" && (
+                          <span className="block">
+                            {p.work_days.map((n) => weekdays[n - 1]).join(", ")}{" "}
+                            {p.start_time &&
+                              p.start_time.slice(0, 5) +
+                                "–" +
+                                p.end_time?.slice(0, 5)}{" "}
+                            · {p.auto_attend ? "Otomatis" : "Manual"}
+                          </span>
+                        )}
+                        {workLabels[p.work_type]} · {days} kali hadir ·{" "}
+                        {monthTitle(month)}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         {!p.end_date && (

@@ -10,6 +10,8 @@ import {
   primary,
   secondary,
   status,
+  worked,
+  attendanceLabel,
   termsOn,
   total,
   unpaid,
@@ -66,24 +68,41 @@ export function AttendanceCalendar({
           {artMonthDays(month).map((date) => {
             if (!date.startsWith(month)) return <span key={date} />;
             const entry = days.find((row) => row.date === date);
-            const state = entry && status(forDay(entry.id));
+            const charges = entry ? forDay(entry.id) : [];
+            const state = entry && status(charges);
+            const schedule = termsOn(person, date);
+            const onDuty =
+              schedule.work_type !== "flexible" &&
+              schedule.work_days.includes(new Date(date).getUTCDay() || 7);
             const extra =
               entry &&
-              weekRows(person, date, rows).filter((a) => a.date <= date)
-                .length > termsOn(person, date).target;
+              worked(entry) &&
+              (entry.status === "overtime" ||
+                (schedule.work_type !== "flexible"
+                  ? !onDuty
+                  : weekRows(person, date, rows).filter((a) => a.date <= date)
+                      .length > schedule.target));
             const icon =
-              state === "Lunas"
-                ? "✓"
-                : state === "Sebagian dibayar"
-                  ? "◐"
-                  : "○";
+              entry && !worked(entry)
+                ? entry.status === "absent"
+                  ? "Absen"
+                  : attendanceLabel(entry, [])
+                : !charges.length
+                  ? "H"
+                  : state === "Lunas"
+                    ? "✓"
+                    : state === "Sebagian dibayar"
+                      ? "◐"
+                      : "○";
             return (
               <button
                 key={date}
                 onClick={() => view(date)}
                 aria-label={[
                   dateTitle(date),
-                  state,
+                  entry
+                    ? attendanceLabel(entry, charges)
+                    : onDuty && "Jadwal kerja",
                   extra && "Kedatangan tambahan",
                 ]
                   .filter(Boolean)
@@ -105,6 +124,12 @@ export function AttendanceCalendar({
                 }
               >
                 {Number(date.slice(-2))}
+                {!entry &&
+                  onDuty &&
+                  date >= person.start_date &&
+                  (!person.end_date || date <= person.end_date) && (
+                    <small>•</small>
+                  )}
                 {entry && (
                   <small className="font-bold">
                     {icon}
@@ -116,7 +141,8 @@ export function AttendanceCalendar({
           })}
         </div>
         <p className={hint + " mt-3 px-2 text-center"}>
-          ✓ Lunas · ○ Dikumpulkan · ◐ Sebagian · + Ekstra
+          • Jadwal · H Hadir tanpa biaya · ✓ Lunas · ○ Dikumpulkan · ◐ Sebagian
+          · + Ekstra
         </p>
         {!person.end_date && (
           <button
@@ -128,7 +154,9 @@ export function AttendanceCalendar({
         )}
       </section>
       <section className={card}>
-        <h2 className="font-bold">Kehadiran ({days.length})</h2>
+        <h2 className="font-bold">
+          Hadir {days.filter(worked).length} dari {days.length} catatan
+        </h2>
         {!days.length && (
           <p className={hint + " mt-2"}>Belum ada kehadiran untuk bulan ini.</p>
         )}
@@ -142,7 +170,9 @@ export function AttendanceCalendar({
             >
               <span>
                 {dateTitle(day.date)}
-                <span className={hint + " block"}>{status(items)}</span>
+                <span className={hint + " block"}>
+                  {attendanceLabel(day, items)}
+                </span>
               </span>
               <strong>{currency(total(items))} ›</strong>
             </button>
@@ -256,6 +286,9 @@ export function PaymentHistory({
             {currency(c.amount)}
           </p>
         ))}
+      {payment.deduction > 0 && (
+        <p className={hint}>Potongan gaji −{currency(payment.deduction)}</p>
+      )}
       {payment.cancelled ? (
         <p className={hint}>Dibatalkan</p>
       ) : (

@@ -36,7 +36,7 @@ export const dateTitle = (date: string) =>
     year: "numeric",
   });
 export const total = (items: ArtCharge[]) =>
-  items.reduce((sum, row) => sum + row.amount, 0);
+  items.reduce((sum, row) => sum + row.amount - row.deduction, 0);
 export const unpaid = (items: ArtCharge[]) =>
   items.filter((row) => !row.payment_id && row.amount > 0);
 export const labels = {
@@ -56,6 +56,32 @@ export function chargeTitle(item: ArtCharge, attendance: ArtAttendance[]) {
   );
 }
 
+export const workLabels = {
+  flexible: "Harian fleksibel",
+  full_day: "Full day",
+  live_in: "Menginap",
+};
+export const attendanceLabels = {
+  present: "Hadir",
+  leave: "Izin",
+  sick: "Sakit",
+  absent: "Tidak hadir",
+  off: "Libur",
+  overtime: "Lembur",
+};
+export const weekdays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+export function worked(row: ArtAttendance) {
+  return row.status === "present" || row.status === "overtime";
+}
+export function attendanceLabel(row: ArtAttendance, items: ArtCharge[]) {
+  return [
+    attendanceLabels[row.status],
+    row.automatic && "Otomatis",
+    items.length && status(items),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 export function status(items: ArtCharge[]) {
   if (!unpaid(items).length) return "Lunas";
   return items.some((i) => i.payment_id) ? "Sebagian dibayar" : "Dikumpulkan";
@@ -68,7 +94,10 @@ export function weekRows(
 ) {
   const monday = artWeekStart(date);
   return attendance.filter(
-    (row) => row.profile_id === person.id && artWeekStart(row.date) === monday,
+    (row) =>
+      worked(row) &&
+      row.profile_id === person.id &&
+      artWeekStart(row.date) === monday,
   );
 }
 
