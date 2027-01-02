@@ -390,6 +390,7 @@ export default function LaporPage() {
 
         {/* Main Tab Navigation */}
         <div
+          className="feedback-tabs"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -406,6 +407,7 @@ export default function LaporPage() {
           <button
             type="button"
             onClick={() => setActiveTab("form")}
+            aria-pressed={activeTab === "form"}
             style={{
               minHeight: "42px",
               padding: "8px 8px",
@@ -436,6 +438,7 @@ export default function LaporPage() {
           <button
             type="button"
             onClick={() => setActiveTab("history")}
+            aria-pressed={activeTab === "history"}
             style={{
               minHeight: "42px",
               padding: "8px 8px",
@@ -608,6 +611,8 @@ export default function LaporPage() {
                       key={p.value}
                       type="button"
                       onClick={() => setPriority(p.value)}
+                      className="feedback-priority"
+                      aria-pressed={isSelected}
                       style={{
                         minHeight: "42px",
                         padding: "8px 4px",
@@ -1184,6 +1189,7 @@ export default function LaporPage() {
           }}
         >
           <div
+            className="feedback-success"
             style={{
               background: "#ffffff",
               borderRadius: "20px",

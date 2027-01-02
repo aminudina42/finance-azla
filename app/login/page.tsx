@@ -157,6 +157,7 @@ export default function LoginPage() {
 
       {/* Floating Card Login */}
       <div
+        className="auth-panel"
         style={{
           width: "100%",
           maxWidth: "410px",

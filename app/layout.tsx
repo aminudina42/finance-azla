@@ -4,6 +4,7 @@ import "./globals.css";
 import "./liquid-glass.css";
 import "./glass-finance.css";
 import "./glass-reports.css";
+import "./glass-family.css";
 import { AppearanceShell } from "@/components/Dashboard/Appearance";
 import BottomNav from "@/components/BottomNav";
 import NativeBackManager from "@/components/NativeBackManager";

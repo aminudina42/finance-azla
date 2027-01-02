@@ -162,6 +162,7 @@ export default function TraktirPage() {
         {/* ── QRIS Section ── */}
         {!isLoading && hasQris && (
           <div
+            className="support-card"
             style={{
               background: "#ffffff",
               borderRadius: "20px",
@@ -243,6 +244,7 @@ export default function TraktirPage() {
         {/* ── Bank Transfer Section ── */}
         {!isLoading && activeBanks.length > 0 && (
           <div
+            className="support-card"
             style={{
               background: "#ffffff",
               borderRadius: "20px",

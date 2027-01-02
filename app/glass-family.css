@@ -1,0 +1,125 @@
+/* Family modules share neutral surfaces. Keep printed itineraries and QR assets intact. */
+@media screen {
+  .shell[data-ui-version="2"]:is(
+    [data-module="kendaraan"],
+    [data-module="kesehatan"],
+    [data-module="wisata"],
+    [data-module="art"],
+    [data-module="lapor"],
+    [data-module="traktir"],
+    [data-module="login"],
+    [data-module="onboarding"]
+  ) {
+    --bg: var(--canvas);
+    --background: var(--canvas);
+    --input-bg: var(--surface);
+    --s1: var(--surface);
+    --s2: color-mix(in srgb, var(--text) 7%, var(--surface));
+    --text-muted: var(--muted);
+    --primary-soft: color-mix(in srgb, var(--link) 12%, var(--surface));
+    --color-danger: var(--danger);
+    --shadow: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shell[data-ui-version="2"]:is(
+    [data-module="kendaraan"],
+    [data-module="art"],
+    [data-module="lapor"],
+    [data-module="traktir"]
+  ) {
+    --primary: var(--fill);
+    --primary-hover: var(--link);
+  }
+
+  .shell[data-ui-version="2"][data-module="wisata"] .trip-card {
+    --brand-primary: var(--link);
+  }
+  .shell[data-ui-version="2"][data-module="art"] article,
+  .shell[data-ui-version="2"][data-module="kesehatan"] .rounded-2xl.border.bg-white {
+    border-radius: 20px;
+    box-shadow: none;
+  }
+  .shell[data-ui-version="2"][data-module="kesehatan"] {
+    --color-slate-50: var(--canvas);
+    --color-slate-100: var(--s2);
+    --color-slate-200: var(--border);
+    --color-slate-400: var(--muted);
+    --color-slate-500: var(--muted);
+    --color-slate-600: var(--muted);
+    --color-slate-700: var(--text);
+    --color-slate-800: var(--text);
+    --color-slate-900: var(--text);
+  }
+  .shell[data-ui-version="2"][data-module="kesehatan"] .bg-white {
+    background-color: var(--surface);
+  }
+  .shell[data-ui-version="2"][data-module="kesehatan"]
+    :is(button, a):is(.bg-rose-500, .bg-rose-600).text-white {
+    background-color: #be123c;
+    box-shadow: none;
+    min-height: 44px;
+  }
+
+  /* Override local inline styles only on the named presentation elements. */
+  .shell[data-ui-version="2"]:is([data-module="login"], [data-module="onboarding"]) > main {
+    background: var(--canvas) !important;
+  }
+  .shell[data-ui-version="2"] :is(.auth-panel, .support-card, .feedback-success) {
+    background: var(--surface) !important;
+    box-shadow: none !important;
+  }
+  .shell[data-ui-version="2"] .auth-panel {
+    padding: clamp(20px, 6vw, 30px) !important;
+  }
+  .shell[data-ui-version="2"] .auth-panel :is(.fi, button),
+  .shell[data-ui-version="2"] :is(.feedback-priority, .feedback-tabs button) {
+    min-height: 44px !important;
+  }
+  .shell[data-ui-version="2"] .auth-panel :is(.fi, .auth-tabs, .btn-primary[type="button"]) {
+    background: var(--canvas) !important;
+  }
+  .shell[data-ui-version="2"] .auth-panel > button {
+    background: var(--surface) !important;
+    box-shadow: none !important;
+  }
+  .shell[data-ui-version="2"] .auth-panel .btn-primary[type="submit"] {
+    background: var(--fill) !important;
+    box-shadow: none !important;
+  }
+  .shell[data-ui-version="2"] :is(.auth-tabs, .feedback-tabs) button[aria-pressed="true"],
+  .shell[data-ui-version="2"] .feedback-priority[aria-pressed="true"] {
+    background: var(--surface) !important;
+    color: var(--link) !important;
+  }
+  .shell[data-ui-version="2"] .feedback-success > p {
+    color: var(--muted) !important;
+  }
+  .shell[data-ui-version="2"] :is(.trip-card, .support-card) {
+    border-radius: 20px !important;
+    box-shadow: none !important;
+  }
+  .shell[data-ui-version="2"]:is(
+    [data-module="kendaraan"],
+    [data-module="wisata"],
+    [data-module="kesehatan"],
+    [data-module="lapor"],
+    [data-module="login"],
+    [data-module="onboarding"]
+  ) :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], [type="range"], [type="color"]), select, textarea) {
+    font-size: max(1rem, 16px) !important;
+    min-height: 44px;
+    scroll-margin-block: 96px;
+  }
+  .shell[data-ui-version="2"]:is(
+    [data-module="kendaraan"],
+    [data-module="wisata"],
+    [data-module="kesehatan"],
+    [data-module="lapor"],
+    [data-module="login"],
+    [data-module="onboarding"]
+  ) :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--link) !important;
+    outline-offset: 2px;
+  }
+}

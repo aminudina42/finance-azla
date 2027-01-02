@@ -183,6 +183,7 @@ function OnboardingContent() {
 
       {/* Floating Card Onboarding */}
       <div
+        className="auth-panel"
         style={{
           width: "100%",
           maxWidth: "460px",
@@ -276,6 +277,7 @@ function OnboardingContent() {
 
         {/* Tab Pilihan Mode: Buat vs Gabung */}
         <div
+          className="auth-tabs"
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
@@ -290,6 +292,7 @@ function OnboardingContent() {
           <button
             type="button"
             onClick={() => handleSelectMode("create")}
+            aria-pressed={mode === "create"}
             style={{
               padding: "10px 12px",
               borderRadius: "10px",
@@ -308,6 +311,7 @@ function OnboardingContent() {
           <button
             type="button"
             onClick={() => handleSelectMode("join")}
+            aria-pressed={mode === "join"}
             style={{
               padding: "10px 12px",
               borderRadius: "10px",
