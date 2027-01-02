@@ -22,6 +22,19 @@ export default function Modal({ isOpen, onClose, children, isLocked = false }: M
 
   useModalBackHandler({ isOpen, onClose, isLocked });
 
+  const adaptive = process.env.NEXT_PUBLIC_LIQUID_GLASS === "true";
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!adaptive || !isOpen || !mounted || !sheet) return;
+    const previous = document.activeElement;
+    if (!sheet.contains(previous)) sheet.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [adaptive, isOpen, mounted]);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -45,13 +58,30 @@ export default function Modal({ isOpen, onClose, children, isLocked = false }: M
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (adaptive) {
+        const sheets = document.querySelectorAll(".mo.open > .mb");
+        const sheet = sheetRef.current;
+        if (!sheet || sheet !== sheets[sheets.length - 1]) return;
+        if (e.key === "Tab") {
+          const targets = Array.from(sheet.querySelectorAll<HTMLElement>(
+            'a[href],button,input,select,textarea,[tabindex]'
+          )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
+          const first = targets[0] ?? sheet;
+          const last = targets[targets.length - 1] ?? sheet;
+          if (document.activeElement === sheet || !sheet.contains(document.activeElement) ||
+              document.activeElement === (e.shiftKey ? first : last)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          }
+        }
+      }
       if (e.key === "Escape" && !isLocked) {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isLocked, onClose]);
+  }, [adaptive, isOpen, isLocked, onClose]);
 
   const checkCanDrag = (target: EventTarget | null): boolean => {
     if (isLocked) return false;
@@ -143,6 +173,10 @@ export default function Modal({ isOpen, onClose, children, isLocked = false }: M
       <div
         className="mb"
         ref={sheetRef}
+        role={adaptive ? "dialog" : undefined}
+        aria-modal={adaptive || undefined}
+        aria-label={adaptive ? "Detail" : undefined}
+        tabIndex={adaptive ? -1 : undefined}
         style={{
           position: "relative",
           paddingBottom: "max(32px, env(safe-area-inset-bottom))",

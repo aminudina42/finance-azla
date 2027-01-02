@@ -8,7 +8,8 @@ import { useLayoutEffect, useRef } from "react";
 
 const ALLOWED_PATHS = ["/", "/input", "/manager"];
 
-function HomeDock({ onHome, onNavigate }: {
+function HomeDock({ path, onHome, onNavigate }: {
+  path: string;
   onHome: React.MouseEventHandler<HTMLAnchorElement>;
   onNavigate: () => void;
 }) {
@@ -28,10 +29,10 @@ function HomeDock({ onHome, onNavigate }: {
   return (
     <div ref={bar} className="home-dock">
       <nav aria-label="Navigasi utama">
-        <Link href="/" aria-current="page" onClick={onHome}><House />Home</Link>
-        <Link href="/manager" onClick={onNavigate}><Settings />Setting</Link>
+        <Link href="/" aria-current={path === "/" ? "page" : undefined} onClick={onHome}><House />Home</Link>
+        <Link href="/manager" aria-current={path === "/manager" ? "page" : undefined} onClick={onNavigate}><Settings />Setting</Link>
       </nav>
-      <Link href="/input" aria-label="Tambah transaksi" onClick={onNavigate}><Plus /></Link>
+      <Link href="/input" aria-current={path === "/input" ? "page" : undefined} aria-label="Tambah transaksi" onClick={onNavigate}><Plus /></Link>
     </div>
   );
 }
@@ -63,8 +64,8 @@ export default function BottomNav() {
     triggerHaptic("light");
   };
 
-  if (process.env.NEXT_PUBLIC_LIQUID_GLASS === "true" && pathname === "/") {
-    return <HomeDock onHome={handleHomeClick} onNavigate={handleNavClick} />;
+  if (process.env.NEXT_PUBLIC_LIQUID_GLASS === "true") {
+    return <HomeDock path={normalizedPathname} onHome={handleHomeClick} onNavigate={handleNavClick} />;
   }
   return (
     <nav className="bnav">

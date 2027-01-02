@@ -33,7 +33,7 @@ export default function GlobalLoader({ isNavigating, isMutating }: GlobalLoaderP
 
       {/* Overlay glassmorphism dengan animated SVG spinner */}
       {visible && (
-        <div className="global-loader-overlay">
+        <div className="global-loader-overlay" role="status" aria-live="polite">
           <div className="global-loader-container">
             <div
               style={{
@@ -46,7 +46,7 @@ export default function GlobalLoader({ isNavigating, isMutating }: GlobalLoaderP
             >
               <img
                 src="/logo/loading_spinner_animated.svg"
-                alt="Memuat..."
+                alt=""
                 width={56}
                 height={56}
                 style={{ display: "block" }}

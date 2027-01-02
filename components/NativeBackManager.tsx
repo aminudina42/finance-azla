@@ -101,16 +101,16 @@ export default function NativeBackManager() {
       aria-live="polite"
       className="fixed left-1/2 -translate-x-1/2 z-[9999] pointer-events-none select-none transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
       style={{
-        bottom: "max(84px, calc(env(safe-area-inset-bottom, 0px) + 74px))",
+        bottom: "var(--dock-space, max(84px, calc(env(safe-area-inset-bottom, 0px) + 74px)))",
         maxWidth: "calc(100vw - 32px)",
       }}
     >
       <div
         className="flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium tracking-tight text-[#F7F6F3] shadow-[0_8px_32px_rgba(0,0,0,0.32)] border border-white/10"
         style={{
-          background: "rgba(18, 20, 24, 0.94)",
-          backdropFilter: "blur(16px)",
-          WebkitBackdropFilter: "blur(16px)",
+          background: "var(--toast-bg, rgba(18, 20, 24, 0.94))",
+          backdropFilter: "var(--toast-filter, blur(16px))",
+          WebkitBackdropFilter: "var(--toast-filter, blur(16px))",
           animation: "nativeBackToastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards",
         }}
       >

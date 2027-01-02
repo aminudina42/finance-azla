@@ -43,8 +43,10 @@ function readPreferences(): Preferences {
 }
 
 // AppProvider mounts the shell after client authentication, before the first dashboard paint.
-export function PilotShell({ children }: { children: ReactNode }) {
-  const home = usePathname() === "/";
+export function AppearanceShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const moduleName = path.split("/")[1] || "home";
+  const print = /\/(print|cetak)\/?$/.test(path);
   const [preferences, setPreferences] = useState(readPreferences);
   function update(change: Partial<Preferences>) {
     const next = { ...preferences, ...change };
@@ -56,12 +58,13 @@ export function PilotShell({ children }: { children: ReactNode }) {
     }
   }
   return (
-    <Appearance.Provider value={home ? { preferences, update } : null}>
+    <Appearance.Provider value={print ? null : { preferences, update }}>
       <div
         className="shell"
-        data-ui-version={home ? "2" : undefined}
-        data-theme={home ? preferences.theme : undefined}
-        data-material={home ? preferences.material : undefined}
+        data-module={print ? undefined : moduleName}
+        data-ui-version={print ? undefined : "2"}
+        data-theme={print ? undefined : preferences.theme}
+        data-material={print ? undefined : preferences.material}
       >
         {children}
       </div>
@@ -125,7 +128,7 @@ export function AppearanceButton() {
             }}
           />
           <div className="appearance-title">
-            <h2 id="appearance-title">Tampilan Beranda</h2>
+            <h2 id="appearance-title">Tampilan aplikasi</h2>
             <button type="button" aria-label="Tutup tampilan" onClick={close}>
               <X size={21} />
             </button>

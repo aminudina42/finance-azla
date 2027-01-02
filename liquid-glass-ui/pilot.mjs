@@ -15,7 +15,14 @@ const base = (
     { from },
   )
 ).css;
-const css = await readFile(resolve(root, "app/liquid-glass.css"), "utf8");
+const layout = await readFile(resolve(root, "app/layout.tsx"), "utf8");
+const css = (
+  await Promise.all(
+    [
+      ...layout.matchAll(/import "\.\/((?:liquid-glass|glass-[\w-]+)\.css)"/g),
+    ].map(([, file]) => readFile(resolve(root, "app", file), "utf8")),
+  )
+).join("\n");
 const logo = await readFile(resolve(root, "public/logo-icon.png"));
 await mkdir("evidence", { recursive: true });
 
@@ -27,17 +34,35 @@ async function fixture(enabled) {
       contents: `
       import {createRoot} from "react-dom/client";
       import {useState} from "react";
-      import {PilotShell} from "./components/Dashboard/Appearance";
+      import {AppearanceShell} from "./components/Dashboard/Appearance";
       import AppHeader from "./components/Dashboard/AppHeader";
       import Budget from "./components/Dashboard/BudgetSummaryCard";
       import Quick from "./components/Dashboard/QuickMenuGrid";
       import Tabs from "./components/Dashboard/ContentTabs";
       import Pos from "./components/Dashboard/PosCard";
       import BottomNav from "./components/BottomNav";
+      import Header from "./components/PageHeader";
+      import Modal from "./components/Modal";
+      function ModuleDemo(){
+        const [open,toggle]=useState(false);
+        const name=location.pathname.split("/")[1];
+        const card=({saku:"finance-hero",dompet:"pos-row",debts:"finance-row",pos:"finance-hero",
+          manager:"manager-member",menu:"bg-white",struk:"struk-card",notifikasi:"notification-row",
+          login:"auth-panel",onboarding:"auth-panel",traktir:"support-card",wisata:"trip-card",
+          lapor:"feedback-tabs",kesehatan:"rounded-2xl border bg-white"})[name];
+        return <><main id={"pg-"+name} className="page active">
+          <Header title={name} backHref="/" />
+          <article className={card} style={{padding:"16px",margin:"16px"}}>
+            <h2>Data simulasi</h2><div><input type="tel" placeholder="Nominal" /></div>
+            <button onClick={()=>toggle(true)}>Buka detail</button>
+          </article>
+          <Modal isOpen={open} onClose={()=>toggle(false)}><h2>Detail</h2><button>Periksa</button></Modal>
+        </main><BottomNav/></>
+      }
       function Demo() {
         const [hidden,hide]=useState(false);
         const [tab,setTab]=useState("pos");
-        const children=<><main id="pg-dash" className="dash-main">
+        const children=location.pathname!=="/"?<ModuleDemo/>:<><main id="pg-dash" className="dash-main">
           <AppHeader cycleLabel="1–31 Jan 2027"/>
           <Budget sisaBudget={8450000} totalBudget={11500000} dayInCycleStr="Hari ke-2" isHideNominal={hidden} onToggleHideNominal={()=>hide(!hidden)}/>
           <Quick/><Tabs activeTab={tab} onTabChange={setTab}/>
@@ -45,7 +70,7 @@ async function fixture(enabled) {
             <Pos key={id} isHideNominal={hidden} pos={{id,name,icon:"wallet",is_goal:id===2,goal_target:3000000,current_balance:id===1?-125000:840000,monthly_target:1000000}}/>
           )}</section>}
         </main><BottomNav/></>;
-        return ${enabled ? "<PilotShell>{children}</PilotShell>" : '<div className="shell">{children}</div>'};
+        return ${enabled ? "<AppearanceShell>{children}</AppearanceShell>" : '<div className="shell">{children}</div>'};
       }
       createRoot(document.getElementById("root")).render(<Demo/>);
     `,
@@ -70,7 +95,8 @@ async function fixture(enabled) {
             loader: "tsx",
             resolveDir: root,
             contents: `
-        export function usePathname(){return "/"}
+        export function usePathname(){return location.pathname}
+        export function useRouter(){return {}}
         export function useApp(){return {quickMenuItems:[],menuIconOverrides:{}}}
         export default function Link(props){return <a {...props}/>}
       `,
@@ -105,7 +131,7 @@ for (const engine of [chromium, webkit]) {
           contentType: "text/javascript",
           body: scripts[Number(enabled)],
         });
-      if (path !== "/") return route.abort();
+      if (route.request().resourceType() !== "document") return route.abort();
       return route.fulfill({
         contentType: "text/html",
         body: `<!doctype html><html lang="id" data-theme="light"><meta charset="utf-8"><style>${base}\n${includeCss ? css : ""}:root{--font-dm-sans:Arial}#root{display:contents}</style><body><div id="root"></div><script src="/fixture.js"></script></body></html>`,
@@ -181,6 +207,81 @@ for (const engine of [chromium, webkit]) {
     await snap("dark");
     await page.getByRole("link", { name: "Home", exact: true }).click();
     assert.equal(await page.evaluate(() => scrollY), 0);
+    for (const path of [
+      "input",
+      "saku",
+      "dompet",
+      "pos/1",
+      "debts",
+      "menu",
+      "manager",
+      "notifikasi",
+      "laporan",
+      "struk",
+      "kendaraan",
+      "kesehatan",
+      "wisata",
+      "art",
+      "lapor",
+      "traktir",
+      "login",
+      "onboarding",
+    ]) {
+      await page.goto("http://localhost/" + path);
+      const name = path.split("/")[0];
+      await page
+        .locator('.shell[data-module="' + name + '"][data-theme="dark"]')
+        .waitFor();
+      assert.match(
+        await page
+          .locator(".page-header-sticky")
+          .evaluate((el) => getComputedStyle(el).backdropFilter),
+        /blur/,
+      );
+      if (["input", "manager"].includes(name)) {
+        assert.equal(
+          await page.locator(".home-dock [aria-current]").getAttribute("href"),
+          "/" + name,
+        );
+        await page.locator("input").focus();
+        assert.equal(await dock.isVisible(), false);
+        await page.locator("input").blur();
+        assert.ok(await dock.isVisible());
+      }
+      await snap("surface-" + name);
+      if (name === "input") {
+        await button("Buka detail").click();
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor();
+        assert.equal(await dock.isVisible(), false);
+        assert.equal(
+          await page
+            .locator(".page-header-sticky")
+            .evaluate((el) => getComputedStyle(el).backdropFilter),
+          "none",
+        );
+        await page.keyboard.press("Tab");
+        assert.ok(
+          await dialog.evaluate((el) => el.contains(document.activeElement)),
+        );
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        assert.ok(await dock.isVisible());
+      }
+    }
+    for (const path of ["laporan/print", "struk/1/print", "wisata/1/cetak"]) {
+      await page.goto("http://localhost/" + path);
+      await page.locator(".shell").waitFor();
+      assert.equal(
+        await page.locator(".shell").getAttribute("data-ui-version"),
+        null,
+      );
+      assert.equal(
+        await page.locator(".shell").getAttribute("data-theme"),
+        null,
+      );
+    }
+    await load();
     if (engine === chromium) {
       const session = await page.context().newCDPSession(page);
       await session.send("Emulation.setEmulatedMedia", {
