@@ -1,12 +1,14 @@
 "use client";
 
+import FuelTankFields, { type TankState } from "@/components/Kendaraan/FuelTankFields";
+
 import React, { useState, useEffect, use, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Vehicle, VehicleFuelLog, StatusKeluarga } from "@/lib/types";
 import {
   getVehicleById,
-  getLastFuelLog,
+  getVehicleFuelLogs,
   recordVehicleFuelTx,
 } from "@/lib/vehicle-service";
 import {
@@ -28,7 +30,11 @@ export default function CatatBbmPage({ params }: PageProps) {
   const { posList, currentMember, setIsMutating, refreshData } = useApp();
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
-  const [lastFuelLog, setLastFuelLog] = useState<VehicleFuelLog | null>(null);
+  const [tank, setTank] = useState<TankState>({ is_full_tank: false, missed_fill: false });
+  const [fuelLogs, setFuelLogs] = useState<VehicleFuelLog[]>([]);
+  const lastFuelLog = useMemo(() => fuelLogs.reduce<VehicleFuelLog | null>(
+    (last, log) => !last || log.odometer_km > last.odometer_km ? log : last, null
+  ), [fuelLogs]);
   const [loadingInit, setLoadingInit] = useState(true);
 
   // Form states
@@ -52,13 +58,13 @@ export default function CatatBbmPage({ params }: PageProps) {
     currentMember?.display_name || (userRole === "suami" ? "Suami" : userRole === "istri" ? "Istri" : "Anak");
   const userId = currentMember?.id || "00000000-0000-0000-0000-000000000000";
 
-  // Load vehicle and last fuel log
+  // Load vehicle and fuel history
   useEffect(() => {
     async function loadVehicleAndHistory() {
       setLoadingInit(true);
-      const [v, lastLog] = await Promise.all([
+      const [v, logs] = await Promise.all([
         getVehicleById(id),
-        getLastFuelLog(id),
+        getVehicleFuelLogs(id),
       ]);
 
       if (!v) {
@@ -67,7 +73,7 @@ export default function CatatBbmPage({ params }: PageProps) {
       }
 
       setVehicle(v);
-      setLastFuelLog(lastLog);
+      setFuelLogs(logs);
 
       // Defaultkan ke Pos yang terhubung ke kendaraan, atau pos pertama yang tersedia
       if (v.finance_pos_id) {
@@ -172,11 +178,6 @@ export default function CatatBbmPage({ params }: PageProps) {
     return parsedOdo - lastFuelLog.odometer_km;
   }, [lastFuelLog, parsedOdo]);
 
-  const estimatedEfficiency = useMemo(() => {
-    if (deltaKm === null || deltaKm <= 0 || parsedLiters <= 0) return null;
-    return Math.round((deltaKm / parsedLiters) * 10) / 10;
-  }, [deltaKm, parsedLiters]);
-
   const isOdoInvalid = lastFuelLog && parsedOdo > 0 && parsedOdo <= lastFuelLog.odometer_km;
 
   // Submit form
@@ -225,6 +226,7 @@ export default function CatatBbmPage({ params }: PageProps) {
         fuel_type: finalFuelType,
         cost_per_liter: finalCostPerLiter,
         fuel_liters: parsedLiters,
+        ...tank,
         total_cost: parsedNominal,
         finance_pos_id: selectedPosId,
         user_id: userId,
@@ -331,7 +333,7 @@ export default function CatatBbmPage({ params }: PageProps) {
                         <span style={{ color: "#b45309", fontWeight: 600 }}>{lastFuelLog.fuel_type}</span>
                       </>
                     ) : (
-                      "Belum ada riwayat bensin. Jarak tempuh (km/l) akan mulai dihitung pada pengisian berikutnya."
+                      "Pengisian penuh pertama menjadi titik awal pengukuran BBM."
                     )}
                   </div>
                 </div>
@@ -686,36 +688,12 @@ export default function CatatBbmPage({ params }: PageProps) {
                 </div>
               </div>
 
-              {/* Live Preview Card: Delta KM & Estimasi Konsumsi */}
-              {deltaKm !== null && deltaKm > 0 && (
-                <div
-                  style={{
-                    background: "linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)",
-                    border: "1.5px solid #a7f3d0",
-                    borderRadius: "14px",
-                    padding: "14px 16px",
-                    marginBottom: "20px",
-                  }}
-                >
-                  <div style={{ fontSize: "11px", fontWeight: 750, color: "#047857", textTransform: "uppercase", letterSpacing: "0.15em", marginBottom: "8px" }}>
-                    ✨ Estimasi Performa Sesi Ini
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "#065f46" }}>Jarak Ditempuh:</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#065f46" }}>
-                        +{deltaKm.toLocaleString("id-ID")} km
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "#065f46" }}>Konsumsi BBM:</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#047857" }}>
-                        {estimatedEfficiency ? `${estimatedEfficiency} km/l` : "—"}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <FuelTankFields
+                value={tank}
+                onChange={setTank}
+                disabled={isSubmitting}
+                preview={{ logs: fuelLogs, odometer: parsedOdo, liters: parsedLiters, deltaKm }}
+              />
 
               {/* Pos Keuangan Selector */}
               <div style={{ marginBottom: "20px" }}>

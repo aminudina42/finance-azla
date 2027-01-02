@@ -112,7 +112,8 @@ export default function DetailKendaraanPage({ params }: PageProps) {
     setDeleteFuelLogTarget(null);
     setIsMutating(true);
     try {
-      const { success } = await deleteVehicleFuelTx(targetId, id);
+      const { success, error } = await deleteVehicleFuelTx(targetId);
+      if (error) window.alert(error.message);
       if (success) {
         await Promise.all([loadData(), refreshData()]);
       }
@@ -372,9 +373,9 @@ export default function DetailKendaraanPage({ params }: PageProps) {
                 <span>⛽</span>
                 <span>
                   {monthlyFuelStats.averageKmL !== null
-                    ? `${formatFuelEfficiency(monthlyFuelStats.averageKmL)} · Bulan Ini`
-                    : monthlyFuelStats.hasBaselineOnly
-                    ? "Baru 1x Isi Bensin"
+                    ? `${formatFuelEfficiency(monthlyFuelStats.averageKmL)} · ${monthlyFuelStats.source}`
+                    : fuelLogs.length > 0
+                    ? "Menunggu isi penuh"
                     : "Belum Ada Catatan BBM"}
                 </span>
               </div>
@@ -484,12 +485,12 @@ export default function DetailKendaraanPage({ params }: PageProps) {
                 Efisiensi Bahan Bakar
               </div>
               <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--navy)", margin: "2px 0 0" }}>
-                Performa Bulan Ini
+                Ringkasan periode ini
               </h2>
             </div>
             {monthlyFuelStats.averageKmL !== null && (
               <span style={{ fontSize: "11px", fontWeight: 700, color: "#059669", background: "#ecfdf5", padding: "2px 8px", borderRadius: "6px", border: "1px solid #a7f3d0" }}>
-                Tercatat
+                {monthlyFuelStats.source}
               </span>
             )}
           </div>
@@ -505,17 +506,15 @@ export default function DetailKendaraanPage({ params }: PageProps) {
               }}
             >
               <div style={{ fontSize: "11px", fontWeight: 700, color: "#92400e", marginBottom: "4px" }}>
-                Konsumsi Rata-rata
+                Konsumsi BBM
               </div>
               <div style={{ fontSize: "20px", fontWeight: 850, color: "#b45309", letterSpacing: "-0.3px" }}>
                 {monthlyFuelStats.averageKmL !== null
                   ? `${monthlyFuelStats.averageKmL} km/l`
-                  : monthlyFuelStats.hasBaselineOnly
-                  ? "Baru 1x isi"
                   : "—"}
               </div>
               <div style={{ fontSize: "10px", color: "#b45309", marginTop: "2px", opacity: 0.85 }}>
-                {monthlyFuelStats.totalFills}x isi bensin bulan ini
+                {monthlyFuelStats.totalFills}× isi periode ini
               </div>
             </div>
 
@@ -537,7 +536,7 @@ export default function DetailKendaraanPage({ params }: PageProps) {
                   : "0 km"}
               </div>
               <div style={{ fontSize: "10px", color: "var(--muted)", marginTop: "2px" }}>
-                Hanya dari selisih BBM
+                Antarpengisian
               </div>
             </div>
 
@@ -577,10 +576,30 @@ export default function DetailKendaraanPage({ params }: PageProps) {
                 {monthlyFuelStats.costPerKm !== null ? `Rp ${monthlyFuelStats.costPerKm.toLocaleString("id-ID")} / km` : "—"}
               </div>
               <div style={{ fontSize: "10px", color: "var(--muted)", marginTop: "2px" }}>
-                Efisiensi biaya riil
+                Siklus penuh yang selesai
               </div>
             </div>
           </div>
+          {fuelLogs.length > 0 && (
+            <div style={{ marginTop: 14, fontSize: 12, lineHeight: 1.6, color: "var(--text-secondary)" }}>
+              {monthlyFuelStats.lastMeasuredDate && (
+                <div>Terakhir diukur {formatDateIndo(monthlyFuelStats.lastMeasuredDate)}</div>
+              )}
+              {monthlyFuelStats.source === "Estimasi" && (
+                <div>Estimasi dari riwayat pembelian. Sisa BBM di tangki bisa memengaruhi hasil.</div>
+              )}
+              {monthlyFuelStats.pending ? (
+                <>
+                  <strong>Sejak tangki penuh</strong>
+                  <div>
+                    {monthlyFuelStats.pending.distance.toLocaleString("id-ID")} km · {monthlyFuelStats.pending.fills}× isi ·{" "}
+                    {monthlyFuelStats.pending.liters.toLocaleString("id-ID")} L · {formatRp(monthlyFuelStats.pending.cost)}
+                  </div>
+                  Isi penuh lagi untuk mengukur konsumsi.
+                </>
+              ) : "Tandai pengisian penuh pertama untuk mulai mengukur konsumsi."}
+            </div>
+          )}
         </div>
 
         {/* Informasi Kendaraan */}
@@ -748,7 +767,7 @@ export default function DetailKendaraanPage({ params }: PageProps) {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 {fuelLogs.map((log) => {
-                  const hasEfficiency = typeof log.efficiency_km_l === "number" && log.efficiency_km_l > 0;
+                  const hasEfficiency = log.is_full_tank === true && typeof log.efficiency_km_l === "number" && log.efficiency_km_l > 0;
                   const isHighlighted = Boolean(
                     searchParams.get("txId") && log.finance_transaction_id === searchParams.get("txId")
                   );
@@ -790,6 +809,9 @@ export default function DetailKendaraanPage({ params }: PageProps) {
                             )}
                           </div>
                           <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
+                            {log.is_full_tank == null ? "Status tangki belum diisi" : log.is_full_tank ? "Penuh" : "Sebagian"}
+                            {log.missed_fill && " · Ada pengisian terlewat"}
+                            <br />
                             Odometer: <strong style={{ color: "var(--navy)" }}>{log.odometer_km.toLocaleString("id-ID")} km</strong>
                             {typeof log.distance_km === "number" && (
                               <span style={{ color: "#059669", fontWeight: 700, marginLeft: "6px" }}>
@@ -811,7 +833,8 @@ export default function DetailKendaraanPage({ params }: PageProps) {
                             border: hasEfficiency ? "1px solid #a7f3d0" : "1px solid var(--border)",
                           }}
                         >
-                          {hasEfficiency ? `${log.efficiency_km_l} km/l` : "—"}
+                          {hasEfficiency ? formatFuelEfficiency(log.efficiency_km_l)
+                            : log.is_full_tank ? "Titik awal" : "—"}
                         </div>
                       </div>
 
@@ -1220,6 +1243,7 @@ export default function DetailKendaraanPage({ params }: PageProps) {
 
       {/* Modal Edit Riwayat BBM */}
       <EditFuelLogModal
+        key={editFuelLogTarget?.id ?? "closed"}
         isOpen={Boolean(editFuelLogTarget)}
         onClose={() => setEditFuelLogTarget(null)}
         fuelLog={editFuelLogTarget}

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { useApp } from "@/lib/store";
 import { createTrip, createTripItem } from "@/lib/wisata-service";
+import { fuelHistoryAverage } from "@/lib/vehicle-utils";
 import { getVehicles, getVehicleFuelLogs } from "@/lib/vehicle-service";
 import { calculateFuelEstimate, calculateTripDays, formatRp } from "@/lib/wisata-utils";
 import { supabase } from "@/lib/supabase";
@@ -75,13 +76,13 @@ export default function BaruWisataPage() {
 
   // Load Fuel Logs saat kendaraan dipilih
   useEffect(() => {
+    let active = true;
     if (selectedVehicleId) {
       getVehicleFuelLogs(selectedVehicleId).then((logs) => {
-        setFuelLogs(logs);
+        if (active) setFuelLogs(logs);
       });
-    } else {
-      setFuelLogs([]);
     }
+    return () => { active = false; };
   }, [selectedVehicleId]);
 
   // Hitung durasi hari
@@ -97,21 +98,13 @@ export default function BaruWisataPage() {
   const fuelStats = useMemo(() => {
     if (!selectedVehicle) return null;
 
-    const validEfficiencyLogs = fuelLogs.filter(
-      (l) => typeof l.efficiency_km_l === "number" && l.efficiency_km_l > 0
-    );
-
-    let avgEfficiency: number | null = null;
-    if (validEfficiencyLogs.length > 0) {
-      const sum = validEfficiencyLogs.reduce((acc, curr) => acc + (curr.efficiency_km_l || 0), 0);
-      avgEfficiency = Math.round((sum / validEfficiencyLogs.length) * 10) / 10;
-    }
+    const { avgEfficiency, source } = fuelHistoryAverage(fuelLogs);
 
     const lastLog = fuelLogs[0];
     const lastPrice = lastLog?.cost_per_liter || (lastLog?.total_cost && lastLog?.fuel_liters ? Math.round(lastLog.total_cost / lastLog.fuel_liters) : null);
 
     return {
-      avgEfficiency,
+      avgEfficiency, source,
       lastPrice,
       fuelType: lastLog?.fuel_type || "BBM",
     };
@@ -583,7 +576,7 @@ export default function BaruWisataPage() {
                     </label>
                     <select
                       value={selectedVehicleId}
-                      onChange={(e) => setSelectedVehicleId(e.target.value)}
+                      onChange={(e) => { setFuelLogs([]); setSelectedVehicleId(e.target.value); }}
                       style={{
                         width: "100%",
                         padding: "10px 14px",
@@ -618,7 +611,7 @@ export default function BaruWisataPage() {
                         <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
                           <Fuel size={12} style={{ color: "#2563eb", flexShrink: 0 }} />
                           <span>
-                            Konsumsi: <strong>{customEfficiencyStr ? `${customEfficiencyStr} km/l` : fuelStats.avgEfficiency ? `${fuelStats.avgEfficiency} km/l` : "10 km/l"}</strong>
+                            {customEfficiencyStr ? "Manual" : fuelStats.source ?? "Asumsi"} <strong>{customEfficiencyStr ? `${customEfficiencyStr} km/l` : fuelStats.avgEfficiency ? `${fuelStats.avgEfficiency} km/l` : "10 km/l"}</strong>
                           </span>
                           <span>•</span>
                           <span>

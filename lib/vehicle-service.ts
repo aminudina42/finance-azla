@@ -26,6 +26,8 @@ export interface CreateVehicleInput {
 
 
 export interface RecordFuelInput {
+  is_full_tank: boolean | null;
+  missed_fill: boolean;
   vehicle_id: string;
   log_date: string;
   odometer_km: number;
@@ -41,6 +43,8 @@ export interface RecordFuelInput {
 }
 
 export interface UpdateFuelInput {
+  is_full_tank: boolean | null;
+  missed_fill: boolean;
   fuel_log_id: string;
   vehicle_id: string;
   log_date: string;
@@ -49,7 +53,7 @@ export interface UpdateFuelInput {
   cost_per_liter?: number | null;
   fuel_liters: number;
   total_cost: number;
-  finance_pos_id: string;
+  finance_pos_id: string | null;
   notes?: string | null;
 }
 
@@ -493,7 +497,7 @@ export async function getFuelLogsByPosId(posId: string): Promise<VehicleFuelLog[
 export async function recordVehicleFuelTx(
   input: RecordFuelInput
 ): Promise<{ data: Record<string, unknown> | null; error: Error | null }> {
-  // 1. Coba RPC atomic PostgreSQL terlebih dahulu
+  // Jangan ulangi mutasi POS secara terpisah saat RPC gagal.
   const { data, error } = await supabase.rpc("record_vehicle_fuel_tx", {
     p_vehicle_id: input.vehicle_id,
     p_log_date: input.log_date,
@@ -501,6 +505,8 @@ export async function recordVehicleFuelTx(
     p_fuel_type: input.fuel_type,
     p_cost_per_liter: input.cost_per_liter || null,
     p_fuel_liters: input.fuel_liters,
+    p_is_full_tank: input.is_full_tank,
+    p_missed_fill: input.missed_fill,
     p_total_cost: input.total_cost,
     p_finance_pos_id: input.finance_pos_id,
     p_user_id: input.user_id,
@@ -513,197 +519,18 @@ export async function recordVehicleFuelTx(
     return { data: data as Record<string, unknown>, error: null };
   }
 
-  // 2. Sequential Fallback jika RPC gagal atau belum terinstall
-  console.warn("RPC record_vehicle_fuel_tx failed or not found, using sequential fallback:", error?.message);
-
-  try {
-    const { data: pos } = await supabase
-      .from("pos")
-      .select("name, icon, current_balance, keluarga_id")
-      .eq("id", input.finance_pos_id)
-      .single();
-
-    const { data: veh } = await supabase
-      .from("vehicles")
-      .select("brand, model, plate_number, last_odometer, keluarga_id")
-      .eq("id", input.vehicle_id)
-      .single();
-
-    const desc = `BBM ${input.fuel_type} — ${veh?.brand || ""} ${veh?.model || ""} (${veh?.plate_number || ""}) @ ${input.odometer_km.toLocaleString("id-ID")} km`;
-
-    // Ambil log bensin terakhir untuk hitung delta km dan efisiensi
-    const lastLog = await getLastFuelLog(input.vehicle_id);
-    let distanceKm: number | null = null;
-    let efficiencyKmL: number | null = null;
-
-    if (lastLog) {
-      if (input.odometer_km <= lastLog.odometer_km) {
-        return {
-          data: null,
-          error: new Error(`Kilometer saat ini (${input.odometer_km.toLocaleString("id-ID")} km) harus lebih besar dari kilometer pengisian sebelumnya (${lastLog.odometer_km.toLocaleString("id-ID")} km)`),
-        };
-      }
-      distanceKm = input.odometer_km - lastLog.odometer_km;
-      if (input.fuel_liters > 0) {
-        efficiencyKmL = Math.round((distanceKm / input.fuel_liters) * 100) / 100;
-      }
-    }
-
-    const targetKeluargaId = veh?.keluarga_id || pos?.keluarga_id || null;
-
-    // Buat transaksi keuangan di tabel transactions
-    const { data: tx, error: txErr } = await supabase
-      .from("transactions")
-      .insert({
-        amount: input.total_cost,
-        type: "expense",
-        pos_id: input.finance_pos_id,
-        pos_name: pos?.name || "Pos",
-        pos_icon: pos?.icon || "⛽",
-        user_id: input.user_id,
-        user_name: input.user_name,
-        user_role: input.user_role,
-        description: desc,
-        ...(targetKeluargaId ? { keluarga_id: targetKeluargaId } : {}),
-      })
-      .select()
-      .single();
-
-    if (txErr) throw txErr;
-
-    // Kurangi saldo pos keuangan
-    if (pos) {
-      await supabase
-        .from("pos")
-        .update({ current_balance: pos.current_balance - input.total_cost })
-        .eq("id", input.finance_pos_id);
-    }
-
-    // Insert catatan riwayat BBM ke vehicle_fuel_logs
-    const { data: fuelLog, error: fuelErr } = await supabase
-      .from("vehicle_fuel_logs")
-      .insert({
-        vehicle_id: input.vehicle_id,
-        finance_pos_id: input.finance_pos_id,
-        finance_transaction_id: tx?.id,
-        log_date: input.log_date,
-        odometer_km: input.odometer_km,
-        fuel_type: input.fuel_type,
-        cost_per_liter: input.cost_per_liter || null,
-        fuel_liters: input.fuel_liters,
-        total_cost: input.total_cost,
-        distance_km: distanceKm,
-        efficiency_km_l: efficiencyKmL,
-        notes: input.notes || null,
-        ...(targetKeluargaId ? { keluarga_id: targetKeluargaId } : {}),
-      })
-      .select()
-      .single();
-
-    if (fuelErr) throw fuelErr;
-
-    // Update last_odometer kendaraan jika lebih tinggi
-    const newOdometer = Math.max(veh?.last_odometer || 0, input.odometer_km);
-    await supabase
-      .from("vehicles")
-      .update({
-        last_odometer: newOdometer,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", input.vehicle_id);
-
-    return {
-      data: {
-        success: true,
-        fuel_log_id: fuelLog?.id,
-        transaction_id: tx?.id,
-        distance_km: distanceKm,
-        efficiency_km_l: efficiencyKmL,
-      },
-      error: null,
-    };
-  } catch (err) {
-    console.error("Fallback fuel record error:", err);
-    return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
-  }
-}
-
-export async function recalculateVehicleFuelChain(vehicleId: string): Promise<void> {
-  // 1. Coba RPC database PostgreSQL terlebih dahulu
-  const { error } = await supabase.rpc("recalculate_vehicle_fuel_logs", {
-    p_vehicle_id: vehicleId,
-  });
-
-  if (!error) return;
-
-  console.warn("RPC recalculate_vehicle_fuel_logs failed or not found, using TS fallback:", error?.message);
-
-  // 2. TypeScript fallback: Ambil semua log diurutkan berdasarkan odo ASC, log_date ASC
-  try {
-    const { data: logs, error: fetchErr } = await supabase
-      .from("vehicle_fuel_logs")
-      .select("id, odometer_km, fuel_liters")
-      .eq("vehicle_id", vehicleId)
-      .order("odometer_km", { ascending: true })
-      .order("log_date", { ascending: true })
-      .order("created_at", { ascending: true });
-
-    if (fetchErr || !logs) return;
-
-    let prevOdo: number | null = null;
-    let maxOdo = 0;
-
-    for (const log of logs) {
-      let distanceKm: number | null = null;
-      let efficiencyKmL: number | null = null;
-
-      if (prevOdo !== null) {
-        const dist = log.odometer_km - prevOdo;
-        if (dist > 0 && log.fuel_liters > 0) {
-          distanceKm = dist;
-          efficiencyKmL = Math.round((dist / log.fuel_liters) * 100) / 100;
-        }
-      }
-
-      await supabase
-        .from("vehicle_fuel_logs")
-        .update({
-          distance_km: distanceKm,
-          efficiency_km_l: efficiencyKmL,
-        })
-        .eq("id", log.id);
-
-      prevOdo = log.odometer_km;
-      if (log.odometer_km > maxOdo) {
-        maxOdo = log.odometer_km;
-      }
-    }
-
-    // Kalibrasi vehicles.last_odometer
-    const { data: services } = await supabase
-      .from("vehicle_services")
-      .select("odometer_km")
-      .eq("vehicle_id", vehicleId);
-
-    const maxServiceOdo = services?.reduce((max, s) => Math.max(max, s.odometer_km || 0), 0) || 0;
-    const finalOdo = Math.max(maxOdo, maxServiceOdo);
-
-    await supabase
-      .from("vehicles")
-      .update({
-        last_odometer: finalOdo,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", vehicleId);
-  } catch (err) {
-    console.error("Error in fallback recalculateVehicleFuelChain:", err);
-  }
+  return {
+    data: null,
+    error: new Error(error?.code === "PGRST202"
+      ? "Pencatatan BBM memerlukan pembaruan database v38."
+      : error?.message || data?.error || "Transaksi BBM gagal."),
+  };
 }
 
 export async function updateVehicleFuelTx(
   input: UpdateFuelInput
 ): Promise<{ data: Record<string, unknown> | null; error: Error | null }> {
-  // 1. Coba RPC atomic PostgreSQL terlebih dahulu
+  // Jangan ulangi mutasi POS secara terpisah saat RPC gagal.
   const { data, error } = await supabase.rpc("update_vehicle_fuel_tx", {
     p_fuel_log_id: input.fuel_log_id,
     p_log_date: input.log_date,
@@ -711,6 +538,8 @@ export async function updateVehicleFuelTx(
     p_fuel_type: input.fuel_type,
     p_cost_per_liter: input.cost_per_liter || null,
     p_fuel_liters: input.fuel_liters,
+    p_is_full_tank: input.is_full_tank,
+    p_missed_fill: input.missed_fill,
     p_total_cost: input.total_cost,
     p_finance_pos_id: input.finance_pos_id,
     p_notes: input.notes || null,
@@ -720,252 +549,30 @@ export async function updateVehicleFuelTx(
     return { data: data as Record<string, unknown>, error: null };
   }
 
-  console.warn("RPC update_vehicle_fuel_tx failed or not found, using sequential fallback:", error?.message);
-
-  // 2. Sequential fallback jika RPC belum terpasang
-  try {
-    const { data: oldLog, error: oldErr } = await supabase
-      .from("vehicle_fuel_logs")
-      .select("*")
-      .eq("id", input.fuel_log_id)
-      .single();
-
-    if (oldErr || !oldLog) {
-      throw new Error("Catatan bensin tidak ditemukan");
-    }
-
-    const { data: veh } = await supabase
-      .from("vehicles")
-      .select("brand, model, plate_number")
-      .eq("id", input.vehicle_id)
-      .single();
-
-    const newDesc = `BBM ${input.fuel_type} — ${veh?.brand || ""} ${veh?.model || ""} (${veh?.plate_number || ""}) @ ${input.odometer_km.toLocaleString("id-ID")} km`;
-
-    // Penyesuaian POS Keuangan & Transaksi (Resilient Lookup jika finance_transaction_id kosong)
-    let activeTxId = oldLog.finance_transaction_id;
-
-    if (!activeTxId && oldLog.finance_pos_id) {
-      const { data: matchedTxs } = await supabase
-        .from("transactions")
-        .select("id, pos_id, amount, description")
-        .eq("pos_id", oldLog.finance_pos_id)
-        .eq("amount", oldLog.total_cost)
-        .ilike("description", "%BBM%")
-        .order("created_at", { ascending: false })
-        .limit(1);
-
-      if (matchedTxs && matchedTxs.length > 0) {
-        activeTxId = matchedTxs[0].id;
-      }
-    }
-
-    if (activeTxId) {
-      // Jika POS Berubah
-      if (oldLog.finance_pos_id !== input.finance_pos_id) {
-        // Refund pos lama
-        if (oldLog.finance_pos_id && oldLog.total_cost > 0) {
-          const { data: oldPos } = await supabase
-            .from("pos")
-            .select("current_balance")
-            .eq("id", oldLog.finance_pos_id)
-            .single();
-          if (oldPos) {
-            await supabase
-              .from("pos")
-              .update({ current_balance: oldPos.current_balance + oldLog.total_cost })
-              .eq("id", oldLog.finance_pos_id);
-          }
-        }
-        // Potong pos baru
-        let newPosData: { name: string; icon: string } | null = null;
-        if (input.finance_pos_id && input.total_cost > 0) {
-          const { data: newPos } = await supabase
-            .from("pos")
-            .select("current_balance, name, icon")
-            .eq("id", input.finance_pos_id)
-            .single();
-          if (newPos) {
-            newPosData = { name: newPos.name, icon: newPos.icon };
-            await supabase
-              .from("pos")
-              .update({ current_balance: newPos.current_balance - input.total_cost })
-              .eq("id", input.finance_pos_id);
-          }
-        }
-        // Update transaksi ke pos baru
-        await supabase
-          .from("transactions")
-          .update({
-            pos_id: input.finance_pos_id,
-            pos_name: newPosData?.name || "Pos",
-            pos_icon: newPosData?.icon || "⛽",
-            amount: input.total_cost,
-            description: newDesc,
-          })
-          .eq("id", activeTxId);
-      } else {
-        // POS sama, cek perbedaan nominal
-        const diff = input.total_cost - oldLog.total_cost;
-        if (diff !== 0 && input.finance_pos_id) {
-          const { data: currentPos } = await supabase
-            .from("pos")
-            .select("current_balance")
-            .eq("id", input.finance_pos_id)
-            .single();
-          if (currentPos) {
-            await supabase
-              .from("pos")
-              .update({ current_balance: currentPos.current_balance - diff })
-              .eq("id", input.finance_pos_id);
-          }
-        }
-        // Update transaksi
-        await supabase
-          .from("transactions")
-          .update({
-            amount: input.total_cost,
-            description: newDesc,
-          })
-          .eq("id", activeTxId);
-      }
-    } else if (input.finance_pos_id && input.total_cost > 0) {
-      // Jika belum ada transaksi sama sekali, buat transaksi baru di pos baru
-      const { data: newPos } = await supabase
-        .from("pos")
-        .select("current_balance, name, icon, keluarga_id")
-        .eq("id", input.finance_pos_id)
-        .single();
-
-      if (newPos) {
-        await supabase
-          .from("pos")
-          .update({ current_balance: newPos.current_balance - input.total_cost })
-          .eq("id", input.finance_pos_id);
-
-        const { data: createdTx } = await supabase
-          .from("transactions")
-          .insert({
-            amount: input.total_cost,
-            type: "expense",
-            pos_id: input.finance_pos_id,
-            pos_name: newPos.name,
-            pos_icon: newPos.icon,
-            user_id: "00000000-0000-0000-0000-000000000000",
-            user_name: "User",
-            user_role: "suami",
-            description: newDesc,
-            ...(newPos.keluarga_id ? { keluarga_id: newPos.keluarga_id } : {}),
-          })
-          .select("id")
-          .single();
-
-        if (createdTx?.id) {
-          activeTxId = createdTx.id;
-        }
-      }
-    }
-
-    // Update vehicle_fuel_logs
-    const { error: updErr } = await supabase
-      .from("vehicle_fuel_logs")
-      .update({
-        log_date: input.log_date,
-        odometer_km: input.odometer_km,
-        fuel_type: input.fuel_type,
-        cost_per_liter: input.cost_per_liter || null,
-        fuel_liters: input.fuel_liters,
-        total_cost: input.total_cost,
-        finance_pos_id: input.finance_pos_id,
-        finance_transaction_id: activeTxId || oldLog.finance_transaction_id || null,
-        notes: input.notes || null,
-      })
-      .eq("id", input.fuel_log_id);
-
-    if (updErr) throw updErr;
-
-    // Recalculate chain
-    await recalculateVehicleFuelChain(input.vehicle_id);
-
-    return { data: { success: true }, error: null };
-  } catch (err) {
-    console.error("Fallback update fuel log error:", err);
-    return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
-  }
+  return {
+    data: null,
+    error: new Error(error?.code === "PGRST202"
+      ? "Pencatatan BBM memerlukan pembaruan database v38."
+      : error?.message || data?.error || "Transaksi BBM gagal."),
+  };
 }
 
 export async function deleteVehicleFuelTx(
-  fuelLogId: string,
-  vehicleId?: string
+  fuelLogId: string
 ): Promise<{ success: boolean; error: Error | null }> {
-  // 1. Coba RPC atomic PostgreSQL terlebih dahulu
+  // Jangan ulangi mutasi POS secara terpisah saat RPC gagal.
   const { data, error } = await supabase.rpc("delete_vehicle_fuel_tx", {
     p_fuel_log_id: fuelLogId,
   });
 
   if (!error && (data as { success?: boolean } | null)?.success) {
-    if (vehicleId) {
-      await recalculateVehicleFuelChain(vehicleId);
-    }
     return { success: true, error: null };
   }
 
-  // 2. Sequential Fallback
-  console.warn("RPC delete_vehicle_fuel_tx failed or not found, using sequential fallback:", error?.message);
-
-  try {
-    const { data: logRecord } = await supabase
-      .from("vehicle_fuel_logs")
-      .select("*")
-      .eq("id", fuelLogId)
-      .single();
-
-    const targetVehicleId = vehicleId || logRecord?.vehicle_id;
-
-    if (logRecord) {
-      let txExists = false;
-      if (logRecord.finance_transaction_id) {
-        const { data: txRecord } = await supabase
-          .from("transactions")
-          .select("id")
-          .eq("id", logRecord.finance_transaction_id)
-          .maybeSingle();
-        txExists = Boolean(txRecord);
-      }
-
-      // Only refund POS balance if the transaction actually existed and was not previously deleted (anti-double refund)
-      if (txExists && logRecord.finance_pos_id && logRecord.total_cost > 0) {
-        const { data: pos } = await supabase
-          .from("pos")
-          .select("current_balance")
-          .eq("id", logRecord.finance_pos_id)
-          .single();
-
-        if (pos) {
-          await supabase
-            .from("pos")
-            .update({ current_balance: pos.current_balance + logRecord.total_cost })
-            .eq("id", logRecord.finance_pos_id);
-        }
-      }
-
-      if (logRecord.finance_transaction_id && txExists) {
-        await supabase
-          .from("transactions")
-          .delete()
-          .eq("id", logRecord.finance_transaction_id);
-      }
-
-      await supabase.from("vehicle_fuel_logs").delete().eq("id", fuelLogId);
-    }
-
-    if (targetVehicleId) {
-      await recalculateVehicleFuelChain(targetVehicleId);
-    }
-
-    return { success: true, error: null };
-  } catch (err) {
-    console.error("Fallback delete fuel log error:", err);
-    return { success: false, error: err instanceof Error ? err : new Error(String(err)) };
-  }
+  return {
+    success: false,
+    error: new Error(error?.code === "PGRST202"
+      ? "Pencatatan BBM memerlukan pembaruan database v38."
+      : error?.message || data?.error || "Transaksi BBM gagal."),
+  };
 }

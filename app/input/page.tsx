@@ -1,10 +1,12 @@
 "use client";
 
+import FuelTankFields, { type TankState } from "@/components/Kendaraan/FuelTankFields";
+
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/store";
 import type { StatusKeluarga, Vehicle, VehicleFuelLog } from "@/lib/types";
-import { getVehicles, getLastFuelLog, recordVehicleFuelTx } from "@/lib/vehicle-service";
+import { getVehicles, getVehicleFuelLogs, recordVehicleFuelTx } from "@/lib/vehicle-service";
 import { PERTALITE_PRICE_PER_LITER, formatRp } from "@/lib/vehicle-utils";
 import VehicleTypeIcon from "@/components/Kendaraan/VehicleTypeIcon";
 import SakuBorrowModal from "@/components/Modals/SakuBorrowModal";
@@ -43,8 +45,12 @@ export default function InputPage() {
 
   // State Terkait Kendaraan & Log BBM
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [selectedVehicleId, setSelectedVehicleId] = useState("");
-  const [lastFuelLog, setLastFuelLog] = useState<VehicleFuelLog | null>(null);
+  const [chosenVehicleId, setChosenVehicleId] = useState("");
+  const [tank, setTank] = useState<TankState>({ is_full_tank: false, missed_fill: false });
+  const [fuelLogs, setFuelLogs] = useState<VehicleFuelLog[]>([]);
+  const lastFuelLog = useMemo(() => fuelLogs.reduce<VehicleFuelLog | null>(
+    (last, log) => !last || log.odometer_km > last.odometer_km ? log : last, null
+  ), [fuelLogs]);
 
   // Form Fields BBM
   const [odometerKm, setOdometerKm] = useState("");
@@ -80,16 +86,16 @@ export default function InputPage() {
   // Mode BBM hanya aktif langsung jika pengeluaran dan POS terhubung ke kendaraan
   const isFuelMode = txType === "expense" && connectedVehicles.length > 0;
 
-  // Sinkronkan kendaraan terpilih dengan daftar kendaraan yang terhubung ke pos ini
-  useEffect(() => {
-    if (connectedVehicles.length > 0) {
-      if (!connectedVehicles.some((v) => v.id === selectedVehicleId)) {
-        setSelectedVehicleId(connectedVehicles[0].id);
-      }
-    } else {
-      setSelectedVehicleId("");
-    }
-  }, [connectedVehicles, selectedVehicleId]);
+  const selectedVehicleId = isFuelMode
+    ? connectedVehicles.find(v => v.id === chosenVehicleId)?.id ?? connectedVehicles[0].id
+    : "";
+  const [formVehicleId, setFormVehicleId] = useState("");
+  if (formVehicleId !== selectedVehicleId) {
+    setFormVehicleId(selectedVehicleId);
+    setTank({ is_full_tank: false, missed_fill: false });
+    setFuelLogs([]);
+    setOdometerKm("");
+  }
 
   // Sinkronkan liter bensin saat mode BBM aktif dan nominal sudah terisi
   useEffect(() => {
@@ -106,15 +112,13 @@ export default function InputPage() {
     }
   }, [isFuelMode]);
 
-  // Ambil data pengisian bensin terakhir khusus kendaraan terpilih
+  // Ambil riwayat pengisian bensin khusus kendaraan terpilih
   useEffect(() => {
     let isMounted = true;
     if (selectedVehicleId && isFuelMode) {
-      getLastFuelLog(selectedVehicleId).then((log) => {
-        if (isMounted) setLastFuelLog(log);
+      getVehicleFuelLogs(selectedVehicleId).then((logs) => {
+        if (isMounted) setFuelLogs(logs);
       });
-    } else {
-      setLastFuelLog(null);
     }
     return () => { isMounted = false; };
   }, [selectedVehicleId, isFuelMode]);
@@ -210,11 +214,6 @@ export default function InputPage() {
     return parsedOdo - lastFuelLog.odometer_km;
   }, [lastFuelLog, parsedOdo]);
 
-  const estimatedEfficiency = useMemo(() => {
-    if (deltaKm === null || deltaKm <= 0 || parsedLiters <= 0) return null;
-    return Math.round((deltaKm / parsedLiters) * 10) / 10;
-  }, [deltaKm, parsedLiters]);
-
   const isOdoInvalid = lastFuelLog && parsedOdo > 0 && parsedOdo <= lastFuelLog.odometer_km;
   const isFormLocked = isSubmitting || saved;
 
@@ -262,6 +261,7 @@ export default function InputPage() {
           fuel_type: finalFuelType,
           cost_per_liter: finalCostPerLiter,
           fuel_liters: parsedLiters,
+          ...tank,
           total_cost: parsedNominal,
           finance_pos_id: posId,
           user_id: currentMember?.id || "00000000-0000-0000-0000-000000000000",
@@ -694,7 +694,7 @@ export default function InputPage() {
                               key={v.id}
                               type="button"
                               disabled={isFormLocked}
-                              onClick={() => setSelectedVehicleId(v.id)}
+                              onClick={() => setChosenVehicleId(v.id)}
                               style={{
                                 padding: "8px 12px",
                                 borderRadius: "10px",
@@ -758,7 +758,7 @@ export default function InputPage() {
                             KM Bensin Terakhir: <strong>{lastFuelLog.odometer_km.toLocaleString("id-ID")} km</strong> ({lastFuelLog.fuel_type})
                           </>
                         ) : (
-                          "Pengisian Pertama — Konsumsi km/l dihitung mulai pengisian ke-2"
+                          "Pengisian penuh pertama menjadi titik awal pengukuran BBM."
                         )}
                       </span>
                     </div>
@@ -944,33 +944,12 @@ export default function InputPage() {
                       </div>
                     </div>
 
-                    {/* Live Preview Estimasi Delta KM & Efisiensi */}
-                    {deltaKm !== null && deltaKm > 0 && (
-                      <div
-                        style={{
-                          background: "linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)",
-                          border: "1px solid #a7f3d0",
-                          borderRadius: "10px",
-                          padding: "10px 12px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                        }}
-                      >
-                        <span style={{ fontSize: "11.5px", color: "#065f46", fontWeight: 650 }}>
-                          ✨ Estimasi Sesi Ini:
-                        </span>
-                        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                          <span style={{ fontSize: "12px", fontWeight: 800, color: "#065f46" }}>
-                            +{deltaKm.toLocaleString("id-ID")} km
-                          </span>
-                          <span style={{ color: "#a7f3d0" }}>·</span>
-                          <span style={{ fontSize: "12px", fontWeight: 800, color: "#059669" }}>
-                            {estimatedEfficiency ? `${estimatedEfficiency} km/l` : "—"}
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                    <FuelTankFields
+                      value={tank}
+                      onChange={setTank}
+                      disabled={isFormLocked}
+                      preview={{ logs: fuelLogs, odometer: parsedOdo, liters: parsedLiters, deltaKm }}
+                    />
                   </div>
                 </div>
               </div>

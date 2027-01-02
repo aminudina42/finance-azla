@@ -292,6 +292,8 @@ export interface VehicleServiceItem {
 
 
 export interface VehicleFuelLog {
+  is_full_tank: boolean | null;
+  missed_fill: boolean;
   id: string;
   keluarga_id?: string;
   vehicle_id: string;
