@@ -1,0 +1,162 @@
+/* Financial data stays opaque. Only override inline paint on named surfaces. */
+@media screen {
+  .shell[data-ui-version="2"]:is(
+    [data-module="input"],
+    [data-module="saku"],
+    [data-module="dompet"],
+    [data-module="pos"],
+    [data-module="debts"]
+  ) {
+    --bg: var(--canvas);
+    --finance-inset: color-mix(in srgb, var(--text) 6%, var(--surface));
+    font-variant-numeric: tabular-nums;
+
+    & :is(.finance-hero, .finance-row, .pos-row, .finance-empty, .add-btn) {
+      background: var(--surface) !important;
+      box-shadow: none !important;
+      overflow-wrap: anywhere;
+    }
+    & :is(.finance-hero, .pos-row, .finance-empty) {
+      border-color: var(--border) !important;
+    }
+    & .finance-hero {
+      border-radius: 22px !important;
+    }
+    & .finance-inset {
+      background: var(--finance-inset) !important;
+    }
+    & .saku-balance span {
+      color: var(--muted) !important;
+    }
+    & :is(.fc, .goal-toggle, .m-save, .m-cancel, .child-chip, .ib, .add-btn),
+    & .finance-inset button,
+    & button.finance-inset {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    & .add-btn {
+      color: var(--link) !important;
+    }
+    & :is(.fc, .child-chip) {
+      background: var(--surface);
+      color: var(--muted);
+      box-shadow: none;
+    }
+    & :is(.fc, .child-chip).active {
+      background: var(--fill);
+      color: white;
+      border-color: var(--fill);
+    }
+    & .child-chip.active .child-chip-name {
+      color: inherit;
+    }
+    & :is(.gh-summary-card, .hi, .fi) {
+      box-shadow: none;
+      background: var(--surface);
+      border-color: var(--border);
+    }
+    & .gh-summary-card.income :is(.gh-summary-label, .gh-summary-amount),
+    & .hi-amt-in {
+      color: var(--success);
+    }
+    & .gh-summary-card.expense :is(.gh-summary-label, .gh-summary-amount),
+    & .hi-amt {
+      color: var(--danger);
+    }
+    & .gh-summary-amount {
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    & .finance-row .saku-credit {
+      color: var(--success) !important;
+    }
+    & .finance-row .saku-debit {
+      color: var(--danger) !important;
+    }
+    & .finance-row :is(.saku-debit, .saku-credit) {
+      max-width: 48%;
+    }
+    & .finance-inset button[aria-pressed="true"] {
+      background: var(--surface) !important;
+      color: var(--link) !important;
+    }
+    & .debt-figures {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)) !important;
+    }
+    & .pos-row {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+    }
+    & .pos-row .row-acts {
+      grid-column: 3;
+      grid-row: 1 / span 2;
+    }
+    & .pos-row .pos-amt {
+      grid-column: 2;
+      white-space: normal;
+      text-align: start;
+    }
+    & .pos-row > :first-child {
+      grid-row: 1 / span 2;
+    }
+  }
+
+  /* The transaction page also contains a nested fuel form. Keep its validation
+     colors and target only the shared transaction fields. */
+  .shell[data-ui-version="2"][data-module="input"] #pg-input {
+    padding-bottom: max(110px, var(--dock-space)) !important;
+
+    & div:has(> input[type="tel"]) {
+      background: var(--surface) !important;
+      box-shadow: none !important;
+    }
+    & div:has(> input[type="tel"]):focus-within {
+      border-color: var(--link) !important;
+    }
+    & :is(input, select, textarea) {
+      min-width: 0;
+      scroll-margin-bottom: var(--dock-space);
+    }
+    & div:has(> select) + div:has(> span + span),
+    & div:has(> div > div > input[type="tel"]) > div:first-child > div:has(> button + button),
+    & div:has(+ div > div > input[type="tel"]) {
+      background: var(--finance-inset) !important;
+    }
+  }
+
+  /* Debt entry, edit and threshold forms use Tailwind rather than the list's
+     named classes. Leave semantic alert panels and their foregrounds intact. */
+  .shell[data-ui-version="2"][data-module="debts"] {
+    & .bg-white,
+    & .fixed.backdrop-blur-md {
+      background: var(--surface);
+      box-shadow: none;
+    }
+    & .fixed.backdrop-blur-md {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    }
+    & .bg-slate-50 {
+      background: var(--finance-inset);
+    }
+    & .border-slate-200 {
+      border-color: var(--border);
+    }
+    & :is(.text-slate-700, .text-slate-800, .text-slate-900) {
+      color: var(--text);
+    }
+    & :is(.text-slate-400, .text-slate-500, .text-slate-600) {
+      color: var(--muted);
+    }
+    & .bg-white.text-teal-700 {
+      color: var(--success);
+    }
+    & .bg-blue-600 {
+      background: var(--fill);
+      box-shadow: none;
+    }
+    & :is(input, select, textarea).bg-white {
+      min-height: 44px;
+    }
+  }
+}

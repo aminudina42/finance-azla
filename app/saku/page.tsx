@@ -294,6 +294,7 @@ export default function SakuPage() {
 
           {/* Hero card: Multi-Asset Bento (Uang & Emas) */}
           <div
+            className="finance-hero"
             style={{
               position: "relative",
               overflow: "hidden",
@@ -319,6 +320,7 @@ export default function SakuPage() {
               </div>
               <button
                 onClick={() => setEditSaku(selectedSaku)}
+                className="finance-inset"
                 style={{
                   padding: "6px 12px",
                   borderRadius: "8px",
@@ -364,6 +366,7 @@ export default function SakuPage() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "10px" }}>
               {/* Cash Panel */}
               <div
+                className={isNegative ? undefined : "finance-inset saku-balance"}
                 style={{
                   padding: "14px 16px",
                   borderRadius: "12px",
@@ -533,6 +536,7 @@ export default function SakuPage() {
               Riwayat Transaksi
             </h3>
             <div
+              className="finance-inset"
               style={{
                 display: "inline-flex",
                 background: "#F5F7FA",
@@ -548,6 +552,7 @@ export default function SakuPage() {
                 return (
                   <button
                     key={tab}
+                    aria-pressed={isActive}
                     type="button"
                     onClick={() => setTxFilter(tab)}
                     style={{
@@ -570,7 +575,7 @@ export default function SakuPage() {
           </div>
 
           {filteredSakuTxs.length === 0 && (
-            <div style={{ textAlign: "center", padding: "30px 20px", background: "#ffffff", borderRadius: "14px", border: "1px dashed #EAEAEA", color: "var(--text-secondary)", fontSize: "13px" }}>
+            <div className="finance-empty" style={{ textAlign: "center", padding: "30px 20px", background: "#ffffff", borderRadius: "14px", border: "1px dashed #EAEAEA", color: "var(--text-secondary)", fontSize: "13px" }}>
               {txFilter === "gold"
                 ? "Belum ada riwayat transaksi emas pada saku ini."
                 : txFilter === "cash"
@@ -595,6 +600,7 @@ export default function SakuPage() {
             return (
               <div
                 key={tx.id}
+                className="finance-row"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -671,7 +677,7 @@ export default function SakuPage() {
                     </div>
                   </div>
                 </div>
-                <div style={{ color: amountColor, fontSize: "14.5px", fontWeight: 800, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+                <div className={isPositive ? "saku-credit" : "saku-debit"} style={{ color: amountColor, fontSize: "14.5px", fontWeight: 800, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
                   {isGoldTx
                     ? `${isPositive ? "+" : "-"}${formatGoldGram(tx.gold_amount ?? 0)}`
                     : `${meta.sign}${formatRp(tx.amount)}`}

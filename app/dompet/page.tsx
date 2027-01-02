@@ -206,6 +206,7 @@ export default function DompetPage() {
       <div className="mgr-body" style={{ padding: "16px 20px", position: "relative", zIndex: 1 }}>
         {/* Ringkasan Anggaran Hero Card (Selaras dengan BudgetSummaryCard) */}
         <div
+          className="finance-hero"
           style={{
             position: "relative",
             overflow: "hidden",
@@ -411,6 +412,7 @@ export default function DompetPage() {
 
         {posList.length === 0 && (
           <div
+            className="finance-empty"
             style={{
               textAlign: "center",
               padding: "40px 20px",

@@ -365,6 +365,7 @@ function PosDetailContent() {
       {/* Hero Card */}
       <div style={{ padding: "16px 20px 0" }}>
         <div
+          className="finance-hero"
           style={{
             position: "relative",
             overflow: "hidden",

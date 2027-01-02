@@ -354,6 +354,7 @@ export default function DebtsPage() {
       {/* Summary hero */}
       <div style={{ padding: "16px 20px 0" }}>
         <div
+          className="finance-hero"
           style={{
             position: "relative",
             overflow: "hidden",
@@ -385,6 +386,7 @@ export default function DebtsPage() {
 
           {/* Rasio Beban Cicilan (DSR) & Atur Batas */}
           <div
+            className="finance-inset"
             style={{
               marginTop: "14px",
               padding: "10px 14px",
@@ -547,6 +549,7 @@ export default function DebtsPage() {
       <div style={{ padding: "16px 20px 0" }}>
         {debts.length === 0 && (
           <div
+            className="finance-empty"
             style={{
               textAlign: "center",
               padding: "40px 20px",
@@ -585,6 +588,7 @@ export default function DebtsPage() {
           return (
             <div
               key={debt.id}
+              className="finance-row"
               style={{
                 background: "#ffffff",
                 border: `1.5px solid ${
@@ -645,6 +649,7 @@ export default function DebtsPage() {
                     {/* VA / Rekening Pill (Inline & Rapi) */}
                     {debt.account_number && (
                       <div
+                        className="finance-inset"
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
@@ -758,6 +763,7 @@ export default function DebtsPage() {
 
               {/* 3. Info Finansial Bento Box (3 Kolom Seimbang & Rapi) */}
               <div
+                className="finance-inset debt-figures"
                 style={{
                   marginTop: "10px",
                   background: "#f8fbff",
@@ -855,6 +861,7 @@ export default function DebtsPage() {
               {/* Catatan jika ada */}
               {debt.notes && (
                 <div
+                  className="finance-inset"
                   style={{
                     marginTop: "8px",
                     fontSize: "11.5px",
@@ -933,6 +940,7 @@ export default function DebtsPage() {
                     <History size={13} />
                     <span>Riwayat Angsuran</span>
                     <span
+                      className="finance-inset"
                       style={{
                         fontSize: "10px",
                         padding: "1px 6px",
