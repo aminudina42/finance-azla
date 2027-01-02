@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import FuelTankFields, { type TankState } from "@/components/Kendaraan/FuelTankFields";
+
+import React, { useState } from "react";
 import Modal from "@/components/Modal";
 import type { Vehicle, VehicleFuelLog, Pos } from "@/lib/types";
 import type { UpdateFuelInput } from "@/lib/vehicle-service";
@@ -34,7 +36,7 @@ export default function EditFuelLogModal({
   })();
 
   const [logDate, setLogDate] = useState(() => fuelLog?.log_date || new Date().toISOString().split("T")[0]);
-  const [odometerKm, setOdometerKm] = useState(() => fuelLog?.odometer_km ? fuelLog.odometer_km.toLocaleString("id-ID") : "");
+  const [odometerKm, setOdometerKm] = useState(() => fuelLog?.odometer_km != null ? fuelLog.odometer_km.toLocaleString("id-ID") : "");
   const [fuelCategory, setFuelCategory] = useState<FuelCategory>(initialCategory.category);
   const [customFuelName, setCustomFuelName] = useState(initialCategory.customName);
   const [costPerLiterStr, setCostPerLiterStr] = useState(() => {
@@ -43,36 +45,13 @@ export default function EditFuelLogModal({
   });
   const [nominalStr, setNominalStr] = useState(() => fuelLog?.total_cost ? fuelLog.total_cost.toLocaleString("id-ID") : "");
   const [litersStr, setLitersStr] = useState(() => fuelLog?.fuel_liters ? fuelLog.fuel_liters.toString() : "");
+  const linkedToFinance = Boolean(fuelLog?.finance_pos_id || fuelLog?.finance_transaction_id);
   const [selectedPosId, setSelectedPosId] = useState(() => fuelLog?.finance_pos_id || (vehicle?.finance_pos_id || ""));
+  const [tank, setTank] = useState<TankState>({ is_full_tank: fuelLog?.is_full_tank ?? null, missed_fill: fuelLog?.missed_fill ?? false });
   const [notes, setNotes] = useState(() => fuelLog?.notes || "");
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-
-  // Sinkronisasi state form setiap kali modal dibuka atau fuelLog berganti
-  useEffect(() => {
-    if (!isOpen || !fuelLog) return;
-
-    const rawType = fuelLog.fuel_type || "Pertalite";
-    if (["Pertalite", "Pertamax", "Pertamax Turbo", "BP 92"].includes(rawType)) {
-      setFuelCategory(rawType as FuelCategory);
-      setCustomFuelName("");
-    } else {
-      setFuelCategory("Lainnya");
-      setCustomFuelName(rawType);
-    }
-
-    setLogDate(fuelLog.log_date || new Date().toISOString().split("T")[0]);
-    setOdometerKm(fuelLog.odometer_km ? fuelLog.odometer_km.toLocaleString("id-ID") : "");
-    const costPerL = fuelLog.cost_per_liter || 0;
-    setCostPerLiterStr(costPerL > 0 ? costPerL.toLocaleString("id-ID") : "10.000");
-    setNominalStr(fuelLog.total_cost ? fuelLog.total_cost.toLocaleString("id-ID") : "");
-    setLitersStr(fuelLog.fuel_liters ? fuelLog.fuel_liters.toString() : "");
-    setSelectedPosId(fuelLog.finance_pos_id || vehicle?.finance_pos_id || "");
-    setNotes(fuelLog.notes || "");
-    setErrorMsg("");
-    setSubmitting(false);
-  }, [isOpen, fuelLog, vehicle]);
 
   // Handler pergantian kategori bahan bakar
   const handleCategorySelect = (category: FuelCategory) => {
@@ -150,7 +129,7 @@ export default function EditFuelLogModal({
       return;
     }
 
-    if (!selectedPosId) {
+    if (linkedToFinance && !selectedPosId) {
       setErrorMsg("Pilih Pos Pengeluaran sumber dana.");
       return;
     }
@@ -168,8 +147,9 @@ export default function EditFuelLogModal({
         fuel_type: finalFuelType,
         cost_per_liter: rawCostPerLiter,
         fuel_liters: rawLiters,
+        ...tank,
         total_cost: rawNominal,
-        finance_pos_id: selectedPosId,
+        finance_pos_id: linkedToFinance ? selectedPosId : null,
         notes: notes.trim() || null,
       });
       onClose();
@@ -392,38 +372,42 @@ export default function EditFuelLogModal({
           </div>
 
           {/* Row 4: Pos Pengeluaran Sumber Dana */}
-          <div>
-            <label style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px" }}>
-              Pos Pengeluaran (Sumber Dana)
-            </label>
-            <select
-              value={selectedPosId}
-              onChange={(e) => setSelectedPosId(e.target.value)}
-              required
-              style={{
-                width: "100%",
-                padding: "9px 12px",
-                borderRadius: "10px",
-                border: "1px solid var(--border)",
-                background: "var(--surface)",
-                color: "var(--navy)",
-                fontSize: "13px",
-                fontWeight: 650,
-              }}
-            >
-              <option value="" disabled>-- Pilih Pos Pengeluaran --</option>
-              {safePosList.map((pos) => (
-                <option key={pos.id} value={pos.id}>
-                  {pos.icon} {pos.name} (Saldo: {formatRp(pos.current_balance || 0)})
-                </option>
-              ))}
-            </select>
-            {selectedPos && (
-              <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: "3px" }}>
-                Saldo saat ini: <strong style={{ color: "var(--navy)" }}>{formatRp(selectedPos.current_balance || 0)}</strong>
-              </div>
-            )}
-          </div>
+          {linkedToFinance && (
+            <div>
+              <label style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px" }}>
+                Pos Pengeluaran (Sumber Dana)
+              </label>
+              <select
+                value={selectedPosId}
+                onChange={(e) => setSelectedPosId(e.target.value)}
+                required
+                style={{
+                  width: "100%",
+                  padding: "9px 12px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--navy)",
+                  fontSize: "13px",
+                  fontWeight: 650,
+                }}
+              >
+                <option value="" disabled>-- Pilih Pos Pengeluaran --</option>
+                {safePosList.map((pos) => (
+                  <option key={pos.id} value={pos.id}>
+                    {pos.icon} {pos.name} (Saldo: {formatRp(pos.current_balance || 0)})
+                  </option>
+                ))}
+              </select>
+              {selectedPos && (
+                <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: "3px" }}>
+                  Saldo saat ini: <strong style={{ color: "var(--navy)" }}>{formatRp(selectedPos.current_balance || 0)}</strong>
+                </div>
+              )}
+            </div>
+          )}
+
+          <FuelTankFields value={tank} onChange={setTank} disabled={submitting} legacy={fuelLog?.is_full_tank == null} />
 
           {/* Row 5: Catatan */}
           <div>

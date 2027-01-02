@@ -11,7 +11,9 @@ export interface MonthlyFuelStats {
   totalDistanceKm: number;
   averageKmL: number | null;
   costPerKm: number | null;
-  hasBaselineOnly: boolean;
+  source: "Terukur" | "Terukur terakhir" | "Estimasi" | null;
+  lastMeasuredDate: string | null;
+  pending: FuelTotals | null;
 }
 
 /**
@@ -25,71 +27,119 @@ export function formatFuelEfficiency(kmL?: number | null): string {
   return `${formatted} km/l`;
 }
 
-/**
- * Calculates monthly/cycle fuel statistics for a vehicle
- */
+interface FuelTotals {
+  distance: number;
+  liters: number;
+  cost: number;
+  fills: number;
+}
+
+interface FuelCycle extends FuelTotals {
+  date: string;
+  id: string;
+}
+
+function emptyTotals(): FuelTotals {
+  return { distance: 0, liters: 0, cost: 0, fills: 0 };
+}
+
+function efficiency(totals: FuelTotals) {
+  return totals.distance > 0 && totals.liters > 0
+    ? Math.round(10 * totals.distance / totals.liters) / 10
+    : null;
+}
+
+// Always process the whole vehicle history before filtering by closing date.
+export function analyzeFuelHistory(logs: VehicleFuelLog[]) {
+  const cycles: FuelCycle[] = [];
+  let pending: FuelTotals | null = null;
+  let estimate = emptyTotals();
+  let previous: number | null = null;
+  const sorted = [...logs].sort((a, b) =>
+    a.odometer_km - b.odometer_km || a.log_date.localeCompare(b.log_date)
+    || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
+  );
+
+  for (const log of sorted) {
+    const distance = previous === null ? 0 : log.odometer_km - previous;
+    previous = log.odometer_km;
+    if (log.missed_fill || distance <= 0 || !(log.fuel_liters > 0)) {
+      pending = null;
+      estimate = emptyTotals();
+    } else {
+      for (const totals of [estimate, pending]) {
+        if (!totals) continue;
+        totals.distance += distance;
+        totals.liters += Number(log.fuel_liters);
+        totals.cost += Number(log.total_cost);
+        totals.fills++;
+      }
+    }
+
+    // A full tank closes one cycle and starts the next with zero liters.
+    if (log.is_full_tank) {
+      if (pending) cycles.push({ ...pending, date: log.log_date, id: log.id });
+      pending = emptyTotals();
+    }
+  }
+  return {
+    cycles, pending, previous,
+    estimateKmL: estimate.fills >= 5 ? efficiency(estimate) : null,
+  };
+}
+
+export function previewFuelEfficiency(
+  logs: VehicleFuelLog[], odometer: number, liters: number, full: boolean | null, missed: boolean
+) {
+  if (!full || missed || !(liters > 0)) return null;
+  const { pending, previous } = analyzeFuelHistory(logs);
+  if (!pending || previous === null || odometer <= previous) return null;
+  return efficiency({
+    ...pending,
+    distance: pending.distance + odometer - previous,
+    liters: pending.liters + liters,
+  });
+}
+
+export function fuelHistoryAverage(logs: VehicleFuelLog[]) {
+  const { cycles, estimateKmL } = analyzeFuelHistory(logs);
+  if (!cycles.length) return { avgEfficiency: estimateKmL, source: estimateKmL ? "Estimasi" : null };
+  return { avgEfficiency: efficiency(sumCycles(cycles)), source: "Terukur" };
+}
+
+function sumCycles(cycles: FuelCycle[]) {
+  return cycles.reduce((sum, cycle) => ({
+    distance: sum.distance + cycle.distance,
+    liters: sum.liters + cycle.liters,
+    cost: sum.cost + cycle.cost,
+    fills: sum.fills + cycle.fills,
+  }), emptyTotals());
+}
+
 export function calculateMonthlyFuelStats(
   logs: VehicleFuelLog[],
   cycleStartDateStr?: string | null
 ): MonthlyFuelStats {
-  if (!logs || logs.length === 0) {
-    return {
-      totalFills: 0,
-      totalCost: 0,
-      totalLiters: 0,
-      totalDistanceKm: 0,
-      averageKmL: null,
-      costPerKm: null,
-      hasBaselineOnly: false,
-    };
-  }
-
-  // Filter logs within active cycle if provided, else default to all in the current calendar month
-  let filteredLogs = logs;
-  if (cycleStartDateStr) {
-    const cycleStart = new Date(cycleStartDateStr + "T00:00:00");
-    filteredLogs = logs.filter((log) => {
-      const d = new Date(log.log_date + "T00:00:00");
-      return d >= cycleStart;
-    });
-  } else {
-    const now = new Date();
-    filteredLogs = logs.filter((log) => {
-      const d = new Date(log.log_date + "T00:00:00");
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    });
-  }
-
-  const totalCost = filteredLogs.reduce((sum, l) => sum + Number(l.total_cost || 0), 0);
-  const totalLiters = filteredLogs.reduce((sum, l) => sum + Number(l.fuel_liters || 0), 0);
-
-  // Valid distance logs (logs that have distance_km calculated from previous fuel log)
-  const validDistanceLogs = filteredLogs.filter(
-    (l) => typeof l.distance_km === "number" && l.distance_km > 0
-  );
-
-  const totalDistanceKm = validDistanceLogs.reduce((sum, l) => sum + Number(l.distance_km || 0), 0);
-  const validLiters = validDistanceLogs.reduce((sum, l) => sum + Number(l.fuel_liters || 0), 0);
-  const validDistanceCost = validDistanceLogs.reduce((sum, l) => sum + Number(l.total_cost || 0), 0);
-
-  const averageKmL = validLiters > 0 && totalDistanceKm > 0 
-    ? Math.round((totalDistanceKm / validLiters) * 10) / 10 
-    : null;
-
-  const costPerKm = totalDistanceKm > 0 && validDistanceCost > 0 
-    ? Math.round(validDistanceCost / totalDistanceKm) 
-    : null;
-
-  const hasBaselineOnly = filteredLogs.length === 1 && validDistanceLogs.length === 0;
+  const now = new Date();
+  const month = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+  const inPeriod = (date: string) => cycleStartDateStr
+    ? date >= cycleStartDateStr : date.startsWith(month);
+  const purchases = logs.filter(log => inPeriod(log.log_date));
+  const { cycles, pending, estimateKmL } = analyzeFuelHistory(logs);
+  const last = cycles.at(-1);
+  const measured = cycles.filter(cycle => inPeriod(cycle.date));
+  const totals = sumCycles(measured);
 
   return {
-    totalFills: filteredLogs.length,
-    totalCost,
-    totalLiters: Math.round(totalLiters * 10) / 10,
-    totalDistanceKm,
-    averageKmL,
-    costPerKm,
-    hasBaselineOnly,
+    totalFills: purchases.length,
+    totalCost: purchases.reduce((sum, l) => sum + Number(l.total_cost), 0),
+    totalLiters: Math.round(purchases.reduce((sum, l) => sum + Number(l.fuel_liters), 0) * 10) / 10,
+    totalDistanceKm: purchases.reduce((sum, l) => sum + Number(l.distance_km || 0), 0),
+    averageKmL: measured.length ? efficiency(totals) : last ? efficiency(last) : estimateKmL,
+    source: measured.length ? "Terukur" : last ? "Terukur terakhir" : estimateKmL ? "Estimasi" : null,
+    costPerKm: totals.distance > 0 ? Math.round(totals.cost / totals.distance) : null,
+    lastMeasuredDate: last?.date ?? null,
+    pending,
   };
 }
 

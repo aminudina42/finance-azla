@@ -52,12 +52,12 @@ export default function VehicleCard({ vehicle }: VehicleCardProps) {
         
         if (stats.averageKmL !== null) {
           setFuelStats({
-            efficiencyText: formatFuelEfficiency(stats.averageKmL),
+            efficiencyText: `${formatFuelEfficiency(stats.averageKmL)} · ${stats.source}`,
             hasData: true,
           });
-        } else if (stats.hasBaselineOnly) {
+        } else if (logs.length > 0) {
           setFuelStats({
-            efficiencyText: "Baru 1x isi",
+            efficiencyText: "Menunggu isi penuh",
             hasData: false,
           });
         } else {
