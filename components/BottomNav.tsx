@@ -3,8 +3,38 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { triggerHaptic } from "@/lib/haptics";
+import { House, Plus, Settings } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 
 const ALLOWED_PATHS = ["/", "/input", "/manager"];
+
+function HomeDock({ onHome, onNavigate }: {
+  onHome: React.MouseEventHandler<HTMLAnchorElement>;
+  onNavigate: () => void;
+}) {
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bar.current!;
+    const shell = el.closest<HTMLElement>(".shell")!;
+    const observer = new ResizeObserver(() => {
+      shell.style.setProperty("--dock-height", el.offsetHeight + "px");
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      shell.style.removeProperty("--dock-height");
+    };
+  }, []);
+  return (
+    <div ref={bar} className="home-dock">
+      <nav aria-label="Navigasi utama">
+        <Link href="/" aria-current="page" onClick={onHome}><House />Home</Link>
+        <Link href="/manager" onClick={onNavigate}><Settings />Setting</Link>
+      </nav>
+      <Link href="/input" aria-label="Tambah transaksi" onClick={onNavigate}><Plus /></Link>
+    </div>
+  );
+}
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -22,7 +52,9 @@ export default function BottomNav() {
     if (pathname === "/") {
       e.preventDefault();
       if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        const reduce = process.env.NEXT_PUBLIC_LIQUID_GLASS === "true" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: 0, behavior: reduce ? "instant" : "smooth" });
       }
     }
   };
@@ -31,6 +63,9 @@ export default function BottomNav() {
     triggerHaptic("light");
   };
 
+  if (process.env.NEXT_PUBLIC_LIQUID_GLASS === "true" && pathname === "/") {
+    return <HomeDock onHome={handleHomeClick} onNavigate={handleNavClick} />;
+  }
   return (
     <nav className="bnav">
       {/* Home — Beranda/Dompet */}

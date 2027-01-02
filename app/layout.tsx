@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, Fraunces } from "next/font/google";
 import "./globals.css";
+import "./liquid-glass.css";
+import { PilotShell } from "@/components/Dashboard/Appearance";
 import BottomNav from "@/components/BottomNav";
 import NativeBackManager from "@/components/NativeBackManager";
 import { AppProvider } from "@/lib/store";
@@ -22,8 +24,7 @@ export const viewport: Viewport = {
   themeColor: "#f7fbff",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  ...(process.env.NEXT_PUBLIC_LIQUID_GLASS === "true" ? {} : { maximumScale: 1, userScalable: false }),
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
 };
@@ -55,6 +56,13 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const content = (
+    <>
+      {children}
+      <BottomNav />
+      <NativeBackManager />
+    </>
+  );
   return (
     <html
       lang="id"
@@ -64,11 +72,9 @@ export default function RootLayout({
     >
       <body className={dmSans.variable + " " + fraunces.variable}>
         <AppProvider>
-          <div className="shell">
-            {children}
-            <BottomNav />
-            <NativeBackManager />
-          </div>
+          {process.env.NEXT_PUBLIC_LIQUID_GLASS === "true"
+            ? <PilotShell>{content}</PilotShell>
+            : <div className="shell">{content}</div>}
         </AppProvider>
         <Analytics />
         <SpeedInsights />

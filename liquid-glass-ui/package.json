@@ -1,0 +1,14 @@
+{
+  "name": "liquid-glass-ui",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node verify.mjs",
+    "test:pilot": "node pilot.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "pngjs": "^8.0.0"
+  }
+}

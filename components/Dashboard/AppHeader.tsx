@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { AppearanceButton } from "./Appearance";
 
 interface AppHeaderProps {
   cycleLabel: string;
@@ -15,62 +16,69 @@ interface AppHeaderProps {
   onNotificationClick?: () => void;
 }
 
+function BrandMark({ logoSettings }: Pick<AppHeaderProps, "logoSettings">) {
+  const [imgError, setImgError] = React.useState(false);
+
+  const isCustomImage =
+    logoSettings?.type === "image" && logoSettings?.image && !imgError;
+  const isCustomEmoji =
+    logoSettings?.type === "emoji" &&
+    logoSettings?.emoji &&
+    logoSettings.emoji !== "💳";
+  const brandMarkBg =
+    logoSettings?.bg && logoSettings.bg.trim() !== ""
+      ? logoSettings.bg
+      : undefined;
+
+  return (
+    <div
+      className="brand-mark"
+      aria-label="Catat Keluarga"
+      style={brandMarkBg ? { background: brandMarkBg } : undefined}
+    >
+      {isCustomImage ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={logoSettings.image}
+          alt="Logo"
+          crossOrigin="anonymous"
+          onError={() => setImgError(true)}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            padding: "6px",
+            borderRadius: "inherit",
+          }}
+        />
+      ) : isCustomEmoji ? (
+        <span style={{ fontSize: "30px" }}>{logoSettings.emoji}</span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src="/logo-icon.png"
+          alt="Catat Keluarga"
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            borderRadius: "inherit",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function AppHeader({
   cycleLabel,
   onOpenCyclePicker,
-  dbConnected = true,
   logoSettings,
   onNotificationClick,
 }: AppHeaderProps) {
-  const [imgError, setImgError] = React.useState(false);
-
-  React.useEffect(() => {
-    setImgError(false);
-  }, [logoSettings?.image]);
-
-  const isCustomImage = logoSettings?.type === "image" && logoSettings?.image && !imgError;
-  const isCustomEmoji = logoSettings?.type === "emoji" && logoSettings?.emoji && logoSettings.emoji !== "💳";
-  const brandMarkBg = logoSettings?.bg && logoSettings.bg.trim() !== "" ? logoSettings.bg : undefined;
-
   return (
     <header className="header">
-      {/* Brand Mark / Logo */}
-      <div
-        className="brand-mark"
-        aria-label="Catat Keluarga"
-        style={brandMarkBg ? { background: brandMarkBg } : undefined}
-      >
-        {isCustomImage ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={logoSettings.image}
-            alt="Logo"
-            crossOrigin="anonymous"
-            onError={() => setImgError(true)}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "contain",
-              padding: "6px",
-              borderRadius: "inherit",
-            }}
-          />
-        ) : isCustomEmoji ? (
-          <span style={{ fontSize: "30px" }}>{logoSettings.emoji}</span>
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src="/logo-icon.png"
-            alt="Catat Keluarga"
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              borderRadius: "inherit",
-            }}
-          />
-        )}
-      </div>
+      <BrandMark key={logoSettings?.image} logoSettings={logoSettings} />
 
       {/* Brand Copy & Cycle Dropdown */}
       <div className="brand-copy">
@@ -83,7 +91,12 @@ export default function AppHeader({
           onClick={onOpenCyclePicker}
           aria-label="Pilih siklus anggaran"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
             <rect x="3" y="5" width="18" height="16" rx="2" />
             <path d="M16 3v4M8 3v4M3 10h18M8 14h3M8 17h6" />
           </svg>
@@ -94,6 +107,9 @@ export default function AppHeader({
 
       {/* Header Actions: Notification */}
       <div className="header-actions">
+        {process.env.NEXT_PUBLIC_LIQUID_GLASS === "true" && (
+          <AppearanceButton />
+        )}
         <button
           type="button"
           className="notification"
