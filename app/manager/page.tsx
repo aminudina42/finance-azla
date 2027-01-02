@@ -672,6 +672,7 @@ export default function ManagerPage() {
               return (
                 <div
                   key={m.id || idx}
+                  className={isSelf ? "manager-member manager-member-self" : "manager-member"}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -799,6 +800,7 @@ export default function ManagerPage() {
 
                     {canEdit && (
                       <button
+                        className="manager-member-edit"
                         type="button"
                         onClick={() => {
                           setSelectedMember(m);
@@ -1412,6 +1414,7 @@ export default function ManagerPage() {
 
           {/* User Identity Panel */}
           <div
+            className="manager-identity"
             style={{
               background: "#ffffff",
               padding: "14px 16px",

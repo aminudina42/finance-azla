@@ -3,6 +3,7 @@ import { DM_Sans, Fraunces } from "next/font/google";
 import "./globals.css";
 import "./liquid-glass.css";
 import "./glass-finance.css";
+import "./glass-reports.css";
 import { AppearanceShell } from "@/components/Dashboard/Appearance";
 import BottomNav from "@/components/BottomNav";
 import NativeBackManager from "@/components/NativeBackManager";

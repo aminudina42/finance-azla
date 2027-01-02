@@ -199,7 +199,7 @@ export default function NotifikasiPage() {
 
       <div style={{ padding: "0 20px" }}>
         {/* Filter Pills (Screen 10 mockup) */}
-        <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
+        <div className="notification-filters" style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
           {[
             { id: "semua", label: "Semua" },
             { id: "keuangan", label: "Keuangan" },
@@ -209,6 +209,7 @@ export default function NotifikasiPage() {
             return (
               <button
                 key={pill.id}
+                aria-pressed={active}
                 type="button"
                 onClick={() => setFilter(pill.id as any)}
                 style={{
@@ -285,6 +286,7 @@ export default function NotifikasiPage() {
                 style={{ textDecoration: "none", color: "inherit" }}
               >
                 <div
+                  className="notification-row"
                   style={{
                     background: "var(--surface)",
                     borderRadius: "14px",

@@ -1,0 +1,176 @@
+/* Interactive surfaces only. /kasir redirects to /struk. Receipt renderers,
+   report exports and print pages are intentionally outside these selectors. */
+@media screen {
+  .shell[data-ui-version="2"][data-module="menu"] {
+    --bg: var(--canvas);
+  }
+
+  .shell[data-ui-version="2"][data-module="menu"] main :is(.bg-white, .backdrop-blur-md) {
+    background: var(--surface);
+    border-color: var(--border);
+    box-shadow: none;
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main .backdrop-blur-md {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main :is(.bg-slate-50, .bg-slate-50\/50, .group:hover) {
+    background: var(--canvas);
+    border-color: var(--border);
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main .bg-blue-50\/50 {
+    background: color-mix(in srgb, var(--link) 10%, var(--surface));
+    border-color: var(--link);
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main :is(.text-slate-900, .text-slate-800, .text-slate-700) {
+    color: var(--text);
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-slate-300) {
+    color: var(--muted);
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main .bg-blue-600 {
+    background: var(--fill);
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main :is(input, button) {
+    min-height: 44px;
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main input {
+    font-size: 1rem;
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main .grid-cols-4 {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.75rem), 1fr));
+  }
+  .shell[data-ui-version="2"][data-module="menu"] main .grid-cols-4 button {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Each shortcut needs two side-by-side 44px reorder buttons. */
+  .shell[data-ui-version="2"][data-module="menu"] main .grid-cols-5 {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+    row-gap: 18px;
+  }
+  .shell[data-ui-version="2"][data-module="menu"] .grid-cols-5 button {
+    min-width: 44px;
+  }
+  .shell[data-ui-version="2"][data-module="menu"] .grid-cols-5 button.absolute {
+    top: 0;
+    right: 0;
+    background: transparent;
+    border: 0;
+    color: var(--danger);
+  }
+
+  .shell[data-ui-version="2"][data-module="manager"] #pg-manager {
+    padding-bottom: max(180px, var(--dock-space)) !important;
+    --card: var(--surface);
+  }
+  .shell[data-ui-version="2"][data-module="manager"] .mgr-body {
+    padding-inline: 16px;
+    gap: 14px;
+  }
+  /* Member and account panels have inline light-only backgrounds. */
+  .shell[data-ui-version="2"][data-module="manager"] :is(.gajian-card, .manager-member, .manager-identity) {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    box-shadow: none !important;
+    overflow-wrap: anywhere;
+  }
+  .shell[data-ui-version="2"][data-module="manager"] .gajian-card {
+    border-radius: 20px;
+  }
+  .shell[data-ui-version="2"][data-module="manager"] :is(.gajian-card:first-child, .manager-member, .manager-identity) {
+    flex-wrap: wrap;
+  }
+  .shell[data-ui-version="2"][data-module="manager"] .manager-member-self {
+    border-color: var(--link) !important;
+  }
+  .shell[data-ui-version="2"][data-module="manager"] .manager-member-edit {
+    background: var(--canvas) !important;
+    min-height: 44px;
+  }
+  .shell[data-ui-version="2"][data-module="manager"] .gc-btn {
+    background: var(--fill);
+    min-height: 44px;
+    font-family: inherit;
+    border-radius: 14px;
+  }
+
+  .shell[data-ui-version="2"][data-module="notifikasi"] .notification-filters {
+    --primary: var(--fill);
+    flex-wrap: wrap;
+  }
+  .shell[data-ui-version="2"][data-module="notifikasi"] .notification-filters button {
+    min-height: 44px;
+    flex: 1;
+    padding-inline: 8px !important;
+  }
+  .shell[data-ui-version="2"][data-module="notifikasi"] .notification-row {
+    border-radius: 18px !important;
+    box-shadow: none !important;
+    overflow-wrap: anywhere;
+  }
+
+  .shell[data-ui-version="2"][data-module="laporan"] #pg-laporan > .flex.flex-col {
+    --shadow: none;
+    --primary: var(--link);
+    --surface-soft: var(--canvas);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .shell[data-ui-version="2"][data-module="laporan"] #pg-laporan > .flex.flex-col :is(select, input, button) {
+    min-height: 44px;
+  }
+  .shell[data-ui-version="2"][data-module="laporan"] #pg-laporan > .flex.flex-col :is(input, select) {
+    min-width: 0;
+    font-size: 1rem;
+  }
+  .shell[data-ui-version="2"][data-module="laporan"] #pg-laporan > .flex.flex-col .rounded-2xl {
+    min-width: 0;
+  }
+
+  .shell[data-ui-version="2"][data-module="struk"] :is(.struk-card, .struk-stat-card, .struk-new-btn) {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: none;
+    min-width: 0;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-new-icon {
+    background: var(--fill);
+    box-shadow: none;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-card-link {
+    flex-wrap: wrap;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-card-left {
+    flex-basis: 7rem;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-card-right {
+    max-width: 100%;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] :is(.struk-card-total, .struk-stat-value) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] :is(.struk-card-num, .struk-stat-value.teal) {
+    color: var(--success);
+  }
+  .shell[data-ui-version="2"][data-module="struk"] :is(.struk-count-badge, .struk-stat-value.purple) {
+    color: var(--link);
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-stat-value.amber {
+    color: var(--warning);
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-body :is(.fi, .add-btn, .btn-primary) {
+    min-height: 44px;
+    border-radius: 14px;
+  }
+  .shell[data-ui-version="2"][data-module="struk"] .struk-body .fi {
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1rem;
+  }
+}
